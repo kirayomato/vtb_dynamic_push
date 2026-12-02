@@ -27,6 +27,7 @@ from storage import (
     dyn_commit,
     dyn_del,
     dyn_load,
+    dyn_load_by_ids,
     dyn_set_many,
     kv_load,
     kv_set,
@@ -463,6 +464,23 @@ def query_bilidynamic(uid, reporter) -> bool:
     chk_diff(sign, USER_SIGN_DICT, "B站签名")
     chk_diff(uname, USER_NAME_DICT, "B站昵称")
     _save_user_info(uid)
+
+    # 恢复上限按 ts 截掉的旧条目仍在库里：按本轮 feed 的 id 补回基线，
+    # 让离线期间的修改能走 CHANGED，而不是被当成首次见到的旧动态。
+    missing = []
+    for item in items:
+        dynamic_id = str(item["id_str"])
+        if dynamic_id in DYNAMIC_DICT[uid]:
+            continue
+        modules = item.get("modules", {})
+        if (
+            modules.get("module_tag", {})
+            and modules["module_tag"].get("text") == "置顶"
+        ):
+            continue
+        missing.append(dynamic_id)
+    if missing:
+        DYNAMIC_DICT[uid].update(dyn_load_by_ids("bili", uid, missing))
 
     # 本轮开始前记录的最大 id 作为"新动态"分界线，循环内固定不变，
     # 否则同批多条新动态只有第一条会被认成新。id_key 按数值比较，避开

@@ -580,6 +580,39 @@ def dyn_load(platform: str, uid=None, limit: int = RESTORE_LIMIT) -> dict:
         return {}
 
 
+def dyn_load_by_ids(platform: str, uid, item_ids) -> dict:
+    """按 id 取最新未删除行，给 feed 里出现但未被恢复上限纳入的条目补基线。
+
+    每项取 revision 最大的一行，返回 {item_id: (content, pic_url, ts)}。
+    """
+    ids = [str(item_id) for item_id in item_ids]
+    if not ids:
+        return {}
+    sql = (
+        "SELECT item_id, content, pic_url, ts FROM ("
+        " SELECT item_id, content, pic_url, ts,"
+        " ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY revision DESC) AS rn"
+        " FROM dynamics WHERE platform = ? AND uid = ? AND deleted = 0"
+        f" AND item_id IN ({','.join('?' for _ in ids)})"
+        ") WHERE rn = 1"
+    )
+    try:
+        conn = _get_conn()
+        with _lock:
+            rows = conn.execute(sql, (platform, str(uid), *ids)).fetchall()
+        result = {}
+        for item_id, content, pic, ts in rows:
+            result[item_id] = (
+                content,
+                json.loads(pic) if pic is not None else None,
+                _coerce_ts(ts),
+            )
+        return result
+    except Exception as e:
+        _log("error", f"按 id 加载动态失败 platform={platform} uid={uid}: {e}")
+        return {}
+
+
 def dyn_query(
     platform: str,
     uid=None,

@@ -33,6 +33,7 @@ from storage import (
     dyn_commit,
     dyn_del,
     dyn_load,
+    dyn_load_by_ids,
     dyn_set_many,
     kv_load,
     kv_set,
@@ -405,6 +406,16 @@ def query_weibodynamic(uid, reporter) -> bool:
     chk_diff(sign, USER_SIGN_DICT, "微博签名")
     chk_diff(uname, USER_NAME_DICT, "微博昵称")
     _save_user_info(uid)
+
+    # 恢复上限按 ts 截掉的旧条目仍在库里：按本轮 feed 的 id 补回基线，
+    # 让离线期间的修改能走 CHANGED，而不是被当成首次见到的旧动态。
+    missing = [
+        str(card["mblog"]["id"])
+        for card in cards
+        if str(card["mblog"]["id"]) not in DYNAMIC_DICT[uid]
+    ]
+    if missing:
+        DYNAMIC_DICT[uid].update(dyn_load_by_ids("weibo", uid, missing))
 
     cnt = 0
     # 本轮开始前记录的最大 id 作为"新微博"分界线，循环内固定不变。
