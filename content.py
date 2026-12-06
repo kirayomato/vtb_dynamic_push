@@ -18,6 +18,10 @@ from dataclasses import dataclass
 #: 仍能完整露出，长文只丢细节不丢结论。
 _PUSH_CLIP = 80
 
+#: 「前/后」两侧相同的首尾各留这么多字。作者多半只改几个字，整段照抄会把
+#: 推送长度全花在没变的部分上，改没改、改了哪里都看不出来。
+_PUSH_CONTEXT = 5
+
 #: 转发正文里由平台自己拼进去的「转发**昵称**的动态：」。
 #: 昵称跟着账号走、与动态内容无关，改个名就会被判成作者改了正文，比较时抹掉。
 _FORWARD_NAME_RE = re.compile(r"(转发\*\*).*?(\*\*的)")
@@ -37,10 +41,39 @@ def norm_pics(pic_url):
     )
 
 
-def _clip(text, limit=_PUSH_CLIP):
-    """压缩空白并截断，供推送正文使用（长换行会吃掉推送的行宽）。"""
-    s = re.sub(r"\s+", " ", str(text)).strip()
-    return s if len(s) <= limit else s[:limit] + "…"
+def _squeeze(text):
+    """压缩空白，供推送正文使用（长换行会吃掉推送的行宽）。"""
+    return re.sub(r"\s+", " ", str(text)).strip()
+
+
+def _common_ends(old, new):
+    """两条正文的公共前缀/后缀长度，二者不重叠，故 head + tail <= min(len)。"""
+    n = min(len(old), len(new))
+    head = 0
+    while head < n and old[head] == new[head]:
+        head += 1
+    tail = 0
+    while tail < n - head and old[-1 - tail] == new[-1 - tail]:
+        tail += 1
+    return head, tail
+
+
+def _clip_side(text, head, tail, limit=_PUSH_CLIP, context=_PUSH_CONTEXT):
+    """裁一侧正文：相同前缀只留末尾 context 字，相同后缀只留开头 context 字。
+
+    变化点本身超过 limit 时按 limit 硬截，单侧不会撑爆推送预算。
+    """
+    start = max(0, head - context)
+    end = len(text) - max(0, tail - context)
+    body = text[start:end]
+    clipped = len(body) > limit
+    if clipped:
+        body = body[:limit]
+    return (
+        ("…" if start > 0 else "")
+        + body
+        + ("…" if clipped or end < len(text) else "")
+    )
 
 
 def _cmp_text(text):
@@ -92,14 +125,19 @@ class ContentDiff:
         return "\n".join(parts)
 
     def push_summary(self):
-        """给推送用的紧凑正文：两侧各裁到 _PUSH_CLIP 字，保证修改前后都露出来。
+        """给推送用的紧凑正文：只留变化点附近，相同的首尾各截到 _PUSH_CONTEXT 字。
 
         notify() 会在 200 字处硬截断正文，而 summary() 是「修改前 + 修改后」
         全文，长文只截得到前半段、连「后」都看不到，故推送另用这一版。
         """
         parts = []
         if self.text_changed:
-            parts.append(f"前：{_clip(self.old_text)}\n后：{_clip(self.new_text)}")
+            old, new = _squeeze(self.old_text), _squeeze(self.new_text)
+            head, tail = _common_ends(old, new)
+            parts.append(
+                f"前：{_clip_side(old, head, tail)}\n"
+                f"后：{_clip_side(new, head, tail)}"
+            )
         if self.pics_changed:
             parts.append(f"图片：{len(self.old_pics)} -> {len(self.new_pics)} 张")
         return "\n".join(parts)

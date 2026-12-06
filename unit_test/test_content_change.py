@@ -90,6 +90,21 @@ class ContentDiffTests(unittest.TestCase):
         pics = content_diff(("同", ["a.jpg", "b.jpg"]), ("同", ["a.jpg"]))
         self.assertIn("图片：2 -> 1 张", pics.push_summary())
 
+    def test_push_summary_keeps_only_5_chars_of_common_ends(self):
+        # 长文只改中间一个字：相同的前后缀各留 5 字，其余用省略号代过。
+        # 整段照抄会让「前」「后」两行几乎一样，看不出改在哪里。
+        old = "一" * 30 + "旧" + "二" * 30
+        new = "一" * 30 + "新" + "二" * 30
+        body = content_diff((old, None), (new, None)).push_summary()
+        self.assertEqual(
+            body, "前：…一一一一一旧二二二二二…\n后：…一一一一一新二二二二二…"
+        )
+
+    def test_push_summary_no_ellipsis_when_change_is_at_edge(self):
+        # 变化贴在开头/结尾时没有可省的公共部分，不该凭空多出省略号
+        body = content_diff(("旧文", None), ("新文", None)).push_summary()
+        self.assertEqual(body, "前：旧文\n后：新文")
+
     def test_pics_changed_str_list_and_none(self):
         diff = content_diff(("同", ["a.jpg", "b.jpg"]), ("同", ["a.jpg"]))
         self.assertTrue(diff.pics_changed)
