@@ -10,6 +10,7 @@ import web
 from config import global_config as config
 from logger import logger, output_manager, Slot
 from push import notify
+from qq_bot import start_qq_push
 from query_afd import query_afddynamic, AFD_NAME_DICT, init_state as init_afd_state
 from query_bili import (
     query_bilidynamic,
@@ -217,6 +218,7 @@ if __name__ == "__main__":
     init_afd_state()
     # 列表顺序即线程启动顺序，线程名同时用于崩溃通知里的任务标识
     for name, target in [
+        ("QQ推送", start_qq_push),
         ("查询B站动态", bili_dynamic_loop),
         ("查询B站直播", bili_live_loop),
         ("查询微博动态", weibo_loop),

@@ -94,3 +94,14 @@ enable = false
 gotify_url = 
 # gotify推送token
 gotify_token = 
+
+
+[push_qqbot]
+# 是否启用 true/false
+enable = false
+# QQ机器人 appid，在 https://q.qq.com 机器人后台获取
+appid =
+# QQ机器人 secret，与 appid 同一处获取
+secret =
+# 推送目标 openid，留空则由机器人收到私聊时自动记录到 data/qqbot_openid.json
+openid =

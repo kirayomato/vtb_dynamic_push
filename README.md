@@ -98,6 +98,13 @@
 - `enable`是否启用钉钉bot推送
 - `access_token`机器人access_token
 
+`push_qqbot`下的参数
+
+- `enable`是否启用QQ官方机器人私聊推送
+- `appid`机器人appid，在 https://q.qq.com 机器人后台获取
+- `secret`机器人secret，与appid同一处获取
+- `openid`推送目标openid，留空则机器人收到私聊消息时自动记录到 `data/qqbot_openid.json`（可通过给机器人发一条私聊完成绑定，无需手动填写）
+
 `scheduler`下的参数
 - `enable` 是否根据活跃度调整轮询间隔，开启后会根据账号七日内的动态数量分配轮询权重，越活跃的账号将检测更频繁
 - `max_weight` 每个账号的最大权重，范围为 [1, 20]

@@ -3,6 +3,7 @@ from urllib.parse import quote
 from logger import logger
 import requests
 from config import general_headers, global_config
+from qq_bot import push_qq
 import re
 
 try:
@@ -91,6 +92,7 @@ class Push(object):
     wechat_corp_secret = None
     dingtalk_enable = None
     dingtalk_access_token = None
+    qqbot_enable = None
 
     def __init__(self):
         self.pushplus_enable = global_config.get("push_pushplus", "enable")
@@ -110,6 +112,8 @@ class Push(object):
 
         self.dingtalk_enable = global_config.get("push_dingtalk", "enable")
         self.dingtalk_access_token = global_config.get("push_dingtalk", "access_token")
+
+        self.qqbot_enable = global_config.get("push_qqbot", "enable", "false")
 
     def common_push(self, title, content, jump_url=None, pic_url=None, priority=6):
         """
@@ -137,6 +141,9 @@ class Push(object):
 
         if self.dingtalk_enable == "true":
             self._dingtalk_push(title, content, jump_url, pic_url)
+
+        if self.qqbot_enable == "true":
+            push_qq(title, content, jump_url, pic_url)
 
     def _gotify_push(self, title, content, url=None, pic_url=None, priority=6):
         """

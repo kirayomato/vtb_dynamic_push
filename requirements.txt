@@ -7,3 +7,4 @@ jinja2
 reprint
 apscheduler
 win11toast; sys_platform == 'win32'
+qq-botpy
