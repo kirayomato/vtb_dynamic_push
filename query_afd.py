@@ -247,6 +247,7 @@ def query_afddynamic(uid, cookie, reporter, intervals_second):
             image=image,
             icon=icon_path,
             pic_url=pic_url,
+            uid=uid,
         )
         dyn_commit(
             "afd", uid, dynamic_id, content, pic_url, dynamic_time, DYNAMIC_DICT[uid]
@@ -276,6 +277,7 @@ def query_afddynamic(uid, cookie, reporter, intervals_second):
                 image=image,
                 icon=icon_path,
                 pic_url=pic_url,
+                uid=uid,
             )
     for _id in del_list:
         del DYNAMIC_DICT[uid][_id]
@@ -358,6 +360,7 @@ def query_afdplan(sleep, headers, cookie, uid, uname, real_uid, home_url, icon_p
             image=image,
             icon=icon_path,
             pic_url=pic_url,
+            uid=uid,
         )
         PLAN_DICT[uid][plan_id] = content, pic_url
         _save_plans(uid)
@@ -385,6 +388,7 @@ def query_afdplan(sleep, headers, cookie, uid, uname, real_uid, home_url, icon_p
                 image=image,
                 icon=icon_path,
                 pic_url=pic_url,
+                uid=uid,
             )
     for _id in del_list:
         del PLAN_DICT[uid][_id]

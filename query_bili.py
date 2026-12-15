@@ -541,6 +541,7 @@ def query_bilidynamic(uid, reporter) -> bool:
                 image=image,
                 icon=icon_path,
                 pic_url=pic_url,
+                uid=uid,
             )
             dyn_commit(
                 "bili", uid, dynamic_id, content, pic_url, old_ts, DYNAMIC_DICT[uid]
@@ -563,6 +564,7 @@ def query_bilidynamic(uid, reporter) -> bool:
                     image=image,
                     icon=icon_path,
                     pic_url=pic_url,
+                    uid=uid,
                 )
                 notified = True
         dyn_commit(
@@ -592,6 +594,7 @@ def query_bilidynamic(uid, reporter) -> bool:
                 image=image,
                 icon=icon_path,
                 pic_url=pic_url,
+                uid=uid,
             )
             del_list.append(_id)
 
@@ -799,6 +802,7 @@ def query_live_status_batch(uid_list, reporter):
                         image=image,
                         icon=icon_path,
                         pic_url=room_cover_url,
+                        uid=uid,
                     )
                 else:
                     logger.info(f"【{uname}】下播了", prefix, Fore.CYAN)

@@ -133,10 +133,11 @@ def _build_markdown(title, content, url=None, pic_url=None):
     return text
 
 
-def push_qq(title, content, url=None, pic_url=None):
+def push_qq(title, content, url=None, pic_url=None, source=None, uid=None):
     """向 QQ 私聊推送一条 markdown 通知。
 
     推送是通知链路的最后一环，失败只记日志不抛异常，避免拖累同批的其他推送。
+    QQ 消息协议没有自定义字段，source/uid 只接收不使用。
     """
     if not _ready.is_set():
         logger.warning("QQ推送未就绪，跳过本次推送", prefix)

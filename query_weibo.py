@@ -466,6 +466,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                 image=image,
                 icon=icon_path,
                 pic_url=pic_url,
+                uid=uid,
             )
             dyn_commit(
                 "weibo", uid, mblog_id, content, pic_url, old_ts, DYNAMIC_DICT[uid]
@@ -493,6 +494,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                     image=image,
                     icon=icon_path,
                     pic_url=pic_url,
+                    uid=uid,
                 )
                 notified = True
         dyn_commit(
@@ -548,6 +550,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                         image=image,
                         icon=icon_path,
                         pic_url=pic_url,
+                        uid=uid,
                     )
             for _id in del_list:
                 del DYNAMIC_DICT[uid][_id]
@@ -566,6 +569,7 @@ def query_weibodynamic(uid, reporter) -> bool:
         f"{_total} -> {total}",
         icon=icon_path,
         on_click=f"https://m.weibo.cn/profile/{uid}",
+        uid=uid,
     )
     return get_active(DYNAMIC_DICT, uid)
 

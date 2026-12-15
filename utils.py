@@ -295,6 +295,7 @@ def check_diff(
             on_click=on_click,
             pic_url=pic,
             image=image,
+            uid=uid,
         )
         _dict[uid] = ori
 

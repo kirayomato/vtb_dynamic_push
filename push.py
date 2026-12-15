@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+import sys
 from urllib.parse import quote
 from logger import logger
 import requests
@@ -115,37 +117,59 @@ class Push(object):
 
         self.qqbot_enable = global_config.get("push_qqbot", "enable", "false")
 
-    def common_push(self, title, content, jump_url=None, pic_url=None, priority=6):
+    def common_push(
+        self, title, content, jump_url=None, pic_url=None, priority=6, source=None, uid=None
+    ):
         """
         :param title: 推送标题
         :param content: 推送内容
         :param jump_url: 跳转url
         :param pic_url: 图片url
+        :param source: 来源模块名
+        :param uid: 触发推送的用户uid
         """
         if content is None:
             content = ""
         if title is None:
             title = ""
         if self.pushplus_enable == "true":
-            self._push_plus_push(title, content, jump_url, pic_url)
+            self._push_plus_push(
+                title, content, jump_url, pic_url, source=source, uid=uid
+            )
 
         if self.gotify_enable == "true":
-            self._gotify_push(title, content, jump_url, pic_url, priority)
+            self._gotify_push(
+                title, content, jump_url, pic_url, priority, source=source, uid=uid
+            )
 
         if self.serverChan_enable == "true":
-            self._server_chan_push(title, content, jump_url)
+            self._server_chan_push(
+                title, content, jump_url, pic_url, source=source, uid=uid
+            )
 
         if self.wechat_enable == "true":
             access_token = self._get_wechat_access_token()
-            self._wechat_push(access_token, title, content, jump_url, pic_url)
+            self._wechat_push(
+                access_token,
+                title,
+                content,
+                jump_url,
+                pic_url,
+                source=source,
+                uid=uid,
+            )
 
         if self.dingtalk_enable == "true":
-            self._dingtalk_push(title, content, jump_url, pic_url)
+            self._dingtalk_push(
+                title, content, jump_url, pic_url, source=source, uid=uid
+            )
 
         if self.qqbot_enable == "true":
-            push_qq(title, content, jump_url, pic_url)
+            push_qq(title, content, jump_url, pic_url, source=source, uid=uid)
 
-    def _gotify_push(self, title, content, url=None, pic_url=None, priority=6):
+    def _gotify_push(
+        self, title, content, url=None, pic_url=None, priority=6, source=None, uid=None
+    ):
         """
         推送(pushplus)
         :title: 标题
@@ -187,7 +211,9 @@ class Push(object):
             logger.error("gotify推送失败, 请求失败", prefix)
             raise PushException
 
-    def _push_plus_push(self, title, content, url=None, pic_url=None):
+    def _push_plus_push(
+        self, title, content, url=None, pic_url=None, source=None, uid=None
+    ):
         """
         推送(pushplus)
         :title: 标题
@@ -224,7 +250,9 @@ class Push(object):
             )
             raise PushException
 
-    def _server_chan_push(self, title, content, url=None, pic_url=None):
+    def _server_chan_push(
+        self, title, content, url=None, pic_url=None, source=None, uid=None
+    ):
         """
         推送(serverChan)
         :title: 标题
@@ -255,7 +283,16 @@ class Push(object):
             access_token = result["access_token"]
         return access_token
 
-    def _wechat_push(self, access_token, title, content, url=None, pic_url=None):
+    def _wechat_push(
+        self,
+        access_token,
+        title,
+        content,
+        url=None,
+        pic_url=None,
+        source=None,
+        uid=None,
+    ):
         """
         推送(wechat)
         :param access_token: 调用接口凭证
@@ -305,7 +342,9 @@ class Push(object):
             )
         )
 
-    def _dingtalk_push(self, title, content, url=None, pic_url=None):
+    def _dingtalk_push(
+        self, title, content, url=None, pic_url=None, source=None, uid=None
+    ):
         """
         推送(dingtalk)
         :param title: 标题
@@ -344,8 +383,15 @@ def notify(
     duration="long",
     scenario="Reminder",
     pic_url=None,
+    uid=None,
+    source=None,
     **kwargs,
 ):
+    if source is None:
+        # 来源默认取 notify 直接调用方的「模块.函数」全名（logger 告警链路即模块 logger）
+        frame = sys._getframe(1)
+        stem = Path(frame.f_code.co_filename).stem
+        source = f"{stem}.{frame.f_code.co_qualname}"
     if body:
         body = str(body)
         body = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", body)
@@ -366,7 +412,9 @@ def notify(
         else:
             pic_url = None
 
-    push.common_push(title, body, on_click, pic_url, priority)
+    push.common_push(
+        title, body, on_click, pic_url, priority, source=source, uid=uid
+    )
 
     if win_notify:
         if on_click is not None:
