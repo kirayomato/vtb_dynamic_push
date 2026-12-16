@@ -1,3 +1,4 @@
+import configparser
 import json
 import os
 import re
@@ -245,18 +246,67 @@ async def save_config(config_data: dict = Body(...)):
         from config import global_config, config_path
 
         config = global_config._config
-        for section, options in config_data.items():
-            if not config.has_section(section):
-                continue
-            for key, value in options.items():
-                config.set(section, key, str(value))
+        with global_config._lock:
+            for section, options in config_data.items():
+                if not config.has_section(section):
+                    config.add_section(section)
+                for key, value in options.items():
+                    config.set(section, key, str(value))
 
-        with open(config_path(), "w", encoding="utf-8") as f:
-            config.write(f)
+            with open(config_path(), "w", encoding="utf-8") as f:
+                config.write(f)
 
         return {"message": "配置保存成功"}
     except Exception as e:
         return {"error": f"保存配置失败: {e}"}
+
+
+@app.get("/config/export")
+async def export_config():
+    """导出当前内存中的 config.ini 原文"""
+    try:
+        import io
+        from fastapi.responses import Response
+        from config import global_config
+
+        with global_config._lock:
+            buf = io.StringIO()
+            global_config._config.write(buf)
+        return Response(
+            content=buf.getvalue(),
+            media_type="text/plain; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="config.ini"'},
+        )
+    except Exception as e:
+        return {"error": f"导出配置失败: {e}"}
+
+
+@app.post("/config/import")
+async def import_config(content: str = Body(..., media_type="text/plain")):
+    """用 config.ini 原文全量替换当前配置并写回磁盘"""
+    try:
+        from config import global_config, config_path
+
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read_string(content.lstrip("\ufeff"))
+        if not parser.sections():
+            return {"error": "导入内容不包含任何配置分组"}
+
+        with global_config._lock:
+            config = global_config._config
+            config.clear()
+            for section in parser.sections():
+                config.add_section(section)
+                for key, value in parser.items(section):
+                    config.set(section, key, value)
+            with open(config_path(), "w", encoding="utf-8") as f:
+                config.write(f)
+
+        return {"message": "配置导入成功"}
+    except configparser.Error as e:
+        return {"error": f"配置文件格式错误: {e}"}
+    except Exception as e:
+        return {"error": f"导入配置失败: {e}"}
 
 
 @app.get("/user_info/bili/batch")
