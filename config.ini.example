@@ -60,6 +60,8 @@ intervals_second = 30
 enable = false
 # Server酱推送服务，如果启用该推送，必须填入 serverChan_SCKEY，如何获取请参考 http://sc.ftqq.com/3.version
 serverChan_SCKEY =
+# 业务推送白名单，每项为 来源:uid，英文逗号分隔，留空不限制（告警通知不受限制）
+whitelist =
 
 
 [push_wechat]
@@ -71,6 +73,8 @@ corp_id =
 agent_id =
 # 应用Secret，如果启动该推送则必填
 corp_secret =
+# 业务推送白名单，每项为 来源:uid，英文逗号分隔，留空不限制（告警通知不受限制）
+whitelist =
 
 
 [push_dingtalk]
@@ -78,6 +82,8 @@ corp_secret =
 enable = false
 # 机器人秘钥
 access_token =
+# 业务推送白名单，每项为 来源:uid，英文逗号分隔，留空不限制（告警通知不受限制）
+whitelist =
 
 
 [push_pushplus]
@@ -85,6 +91,8 @@ access_token =
 enable = false
 # 机器人秘钥
 pushplus_token = 
+# 业务推送白名单，每项为 来源:uid，英文逗号分隔，留空不限制（告警通知不受限制）
+whitelist =
 
 
 [push_gotify]
@@ -94,6 +102,8 @@ enable = false
 gotify_url = 
 # gotify推送token
 gotify_token = 
+# 业务推送白名单，每项为 来源:uid，英文逗号分隔，留空不限制（告警通知不受限制）
+whitelist =
 
 
 [push_qqbot]
@@ -105,3 +115,5 @@ appid =
 secret =
 # 推送目标 openid，留空则由机器人收到私聊时自动记录到 data/qqbot_openid.json
 openid =
+# 业务推送白名单，每项为 来源:uid，英文逗号分隔，留空不限制（告警通知不受限制）
+whitelist =

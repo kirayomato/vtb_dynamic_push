@@ -73,18 +73,21 @@
 
 - `enable`是否启用serverChan推送
 - `serverChan_SCKEY`参考 https://sct.ftqq.com
+- `whitelist`业务推送白名单，每项为 `来源:uid`，英文逗号分隔（如 `query_bilidynamic:12345,query_weibodynamic:*`），任一侧写 `*` 表示不限，留空不限制；告警通知不受限制
 
 `push_gotify`下的参数
 
 - `enable`是否启用gotify推送
 - `gotify_url`gotify推送地址
 - `gotify_token`gotify推送token
+- `whitelist`业务推送白名单，每项为 `来源:uid`，英文逗号分隔（如 `query_bilidynamic:12345,query_weibodynamic:*`），任一侧写 `*` 表示不限，留空不限制；告警通知不受限制
 
 
 `push_pushplus`下的参数
 
 - `enable`是否启用pushplus推送
 - `pushplus_token`推送token，参考 https://www.pushplus.plus/
+- `whitelist`业务推送白名单，每项为 `来源:uid`，英文逗号分隔（如 `query_bilidynamic:12345,query_weibodynamic:*`），任一侧写 `*` 表示不限，留空不限制；告警通知不受限制
 
 `push_wechat`下的参数
 
@@ -92,11 +95,13 @@
 - `corp_id`企业id
 - `agent_id`应用id
 - `corp_secret`应用Secret
+- `whitelist`业务推送白名单，每项为 `来源:uid`，英文逗号分隔（如 `query_bilidynamic:12345,query_weibodynamic:*`），任一侧写 `*` 表示不限，留空不限制；告警通知不受限制
 
 `push_dingtalk`下的参数
 
 - `enable`是否启用钉钉bot推送
 - `access_token`机器人access_token
+- `whitelist`业务推送白名单，每项为 `来源:uid`，英文逗号分隔（如 `query_bilidynamic:12345,query_weibodynamic:*`），任一侧写 `*` 表示不限，留空不限制；告警通知不受限制
 
 `push_qqbot`下的参数
 
@@ -104,6 +109,7 @@
 - `appid`机器人appid，在 https://q.qq.com 机器人后台获取
 - `secret`机器人secret，与appid同一处获取
 - `openid`推送目标openid，留空则机器人收到私聊消息时自动记录到 `data/qqbot_openid.json`（可通过给机器人发一条私聊完成绑定，无需手动填写）
+- `whitelist`业务推送白名单，每项为 `来源:uid`，英文逗号分隔（如 `query_bilidynamic:12345,query_weibodynamic:*`），任一侧写 `*` 表示不限，留空不限制；告警通知不受限制
 
 `scheduler`下的参数
 - `enable` 是否根据活跃度调整轮询间隔，开启后会根据账号七日内的动态数量分配轮询权重，越活跃的账号将检测更频繁

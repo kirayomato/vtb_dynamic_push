@@ -82,6 +82,17 @@ def is_proxyable(url):
     return any(h in url for h in _PROXY_HOSTS) and path.endswith(_PROXYABLE_EXTS)
 
 
+def _split_whitelist(value):
+    rules = []
+    for item in (value or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        source, _, uid = item.partition(":")
+        rules.append((source.strip() or "*", uid.strip() or "*"))
+    return rules
+
+
 class Push(object):
     pushplus_enable = None
     pushplus_token = None
@@ -116,8 +127,32 @@ class Push(object):
 
         self.qqbot_enable = global_config.get("push_qqbot", "enable", "false")
 
+    def _should_push(self, section, source, uid):
+        """渠道级业务推送白名单：告警（source 为 utils）不受限制。
+
+        whitelist 每项为「来源:uid」组合，任一侧写 * 表示通配；留空不限制。
+        """
+        if source == "utils" or not source:
+            return True
+        rules = _split_whitelist(global_config.get(section, "whitelist", ""))
+        if not rules:
+            return True
+        uid = "" if uid is None else str(uid)
+        return any(
+            (rule_source == "*" or rule_source == source)
+            and (rule_uid == "*" or rule_uid == uid)
+            for rule_source, rule_uid in rules
+        )
+
     def common_push(
-        self, title, content, jump_url=None, pic_url=None, priority=6, source=None, uid=None
+        self,
+        title,
+        content,
+        jump_url=None,
+        pic_url=None,
+        priority=6,
+        source=None,
+        uid=None,
     ):
         """
         :param title: 推送标题
@@ -131,22 +166,30 @@ class Push(object):
             content = ""
         if title is None:
             title = ""
-        if self.pushplus_enable == "true":
+        if self.pushplus_enable == "true" and self._should_push(
+            "push_pushplus", source, uid
+        ):
             self._push_plus_push(
                 title, content, jump_url, pic_url, source=source, uid=uid
             )
 
-        if self.gotify_enable == "true":
+        if self.gotify_enable == "true" and self._should_push(
+            "push_gotify", source, uid
+        ):
             self._gotify_push(
                 title, content, jump_url, pic_url, priority, source=source, uid=uid
             )
 
-        if self.serverChan_enable == "true":
+        if self.serverChan_enable == "true" and self._should_push(
+            "push_serverChan", source, uid
+        ):
             self._server_chan_push(
                 title, content, jump_url, pic_url, source=source, uid=uid
             )
 
-        if self.wechat_enable == "true":
+        if self.wechat_enable == "true" and self._should_push(
+            "push_wechat", source, uid
+        ):
             access_token = self._get_wechat_access_token()
             self._wechat_push(
                 access_token,
@@ -158,12 +201,14 @@ class Push(object):
                 uid=uid,
             )
 
-        if self.dingtalk_enable == "true":
+        if self.dingtalk_enable == "true" and self._should_push(
+            "push_dingtalk", source, uid
+        ):
             self._dingtalk_push(
                 title, content, jump_url, pic_url, source=source, uid=uid
             )
 
-        if self.qqbot_enable == "true":
+        if self.qqbot_enable == "true" and self._should_push("push_qqbot", source, uid):
             push_qq(title, content, jump_url, pic_url, source=source, uid=uid)
 
     def _gotify_push(
@@ -406,9 +451,7 @@ def notify(
         else:
             pic_url = None
 
-    push.common_push(
-        title, body, on_click, pic_url, priority, source=source, uid=uid
-    )
+    push.common_push(title, body, on_click, pic_url, priority, source=source, uid=uid)
 
     if win_notify:
         if on_click is not None:
