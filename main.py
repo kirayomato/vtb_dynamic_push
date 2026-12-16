@@ -39,6 +39,7 @@ def crash_handler(args):
                 args.exc_type, args.exc_value, args.exc_traceback
             )
         ),
+        source="utils",
     )
 
 
@@ -170,6 +171,7 @@ def weibo_loop():
                         "微博Cookie无效",
                         f"无法查看{check_uid}的粉见内容",
                         on_click="https://m.weibo.cn/",
+                        source="utils",
                     )
         sched.update_targets(uids)
         for _ in range(len(uids)):

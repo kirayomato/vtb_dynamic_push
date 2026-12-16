@@ -334,6 +334,7 @@ def query_bilidynamic(uid, reporter) -> bool:
                 "B站Cookie无效",
                 'result["code"]: -101',
                 on_click="https://www.bilibili.com/",
+                source="utils",
             )
             if _cookie_guard.count_failure(cookie, prefix):
                 return False
@@ -385,6 +386,7 @@ def query_bilidynamic(uid, reporter) -> bool:
                 "B站Cookie无效",
                 f"获取{uname}信息不全",
                 on_click="https://www.bilibili.com/",
+                source="utils",
             )
         sleep(300)
         return False
@@ -457,6 +459,7 @@ def query_bilidynamic(uid, reporter) -> bool:
         color=Fore.LIGHTBLUE_EX,
         on_click=home_url,
         icon_path=icon_path,
+        source="query_bilidynamic",
     )
     # 同一张头像（_face_key 相同）只换了 URL 形式就静默更新，真换图才推送
     if _face_key(face) != _face_key(USER_FACE_DICT.get(uid)):
@@ -542,6 +545,7 @@ def query_bilidynamic(uid, reporter) -> bool:
                 icon=icon_path,
                 pic_url=pic_url,
                 uid=uid,
+                source="query_bilidynamic",
             )
             dyn_commit(
                 "bili", uid, dynamic_id, content, pic_url, old_ts, DYNAMIC_DICT[uid]
@@ -565,6 +569,7 @@ def query_bilidynamic(uid, reporter) -> bool:
                     icon=icon_path,
                     pic_url=pic_url,
                     uid=uid,
+                    source="query_bilidynamic",
                 )
                 notified = True
         dyn_commit(
@@ -595,6 +600,7 @@ def query_bilidynamic(uid, reporter) -> bool:
                 icon=icon_path,
                 pic_url=pic_url,
                 uid=uid,
+                source="query_bilidynamic",
             )
             del_list.append(_id)
 
@@ -766,6 +772,7 @@ def query_live_status_batch(uid_list, reporter):
                 color=Fore.CYAN,
                 on_click=live_url,
                 icon_path=icon_path,
+                source="query_live_status_batch",
             )
             # 昵称与动态侧共用同一份状态：改名由先看到的一侧推送，另一侧就是"无变化"
             chk_diff(uname, USER_NAME_DICT, "B站昵称")
@@ -803,6 +810,7 @@ def query_live_status_batch(uid_list, reporter):
                         icon=icon_path,
                         pic_url=room_cover_url,
                         uid=uid,
+                        source="query_live_status_batch",
                     )
                 else:
                     logger.info(f"【{uname}】下播了", prefix, Fore.CYAN)

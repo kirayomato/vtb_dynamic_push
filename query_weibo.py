@@ -255,7 +255,12 @@ def query_weibodynamic(uid, reporter) -> bool:
                 global cookies_valid
                 cookies_valid = False
                 logger.warning("微博Cookie无效, code:432", prefix)
-                notify("微博Cookie无效", "code:432", on_click="https://m.weibo.cn/")
+                notify(
+                    "微博Cookie无效",
+                    "code:432",
+                    on_click="https://m.weibo.cn/",
+                    source="utils",
+                )
                 if not _cookie_guard.count_failure(cookie, prefix):
                     sleep(300)
             else:
@@ -277,6 +282,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                     "微博Cookie无效",
                     'result["ok"]: -100',
                     on_click="https://m.weibo.cn/",
+                    source="utils",
                 )
                 if _cookie_guard.count_failure(cookie, prefix):
                     return False
@@ -285,7 +291,12 @@ def query_weibodynamic(uid, reporter) -> bool:
                     f'触发风控，请完成验证码校验, 休眠五分钟\n{result["url"]} , url: {query_url} \ndata:{result}',
                     prefix,
                 )
-                notify("触发微博风控", "请完成验证码校验", on_click=result["url"])
+                notify(
+                    "触发微博风控",
+                    "请完成验证码校验",
+                    on_click=result["url"],
+                    source="utils",
+                )
         else:
             logger.error(
                 f'【{uid}】请求返回数据code错误:{result["ok"]}, 休眠五分钟, msg:{result["msg"]}, url: {query_url} \ndata:{result}',
@@ -308,6 +319,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                         "微博Cookie无效",
                         f"{uname}主页为空",
                         on_click="https://m.weibo.cn/",
+                        source="utils",
                     )
                     if not _cookie_guard.count_failure(cookie, prefix):
                         sleep(300)
@@ -401,6 +413,7 @@ def query_weibodynamic(uid, reporter) -> bool:
         color=Fore.LIGHTYELLOW_EX,
         on_click=home_url,
         icon_path=icon_path,
+        source="query_weibodynamic",
     )
     chk_diff(face, USER_FACE_DICT, "微博头像", pic=face)
     chk_diff(sign, USER_SIGN_DICT, "微博签名")
@@ -467,6 +480,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                 icon=icon_path,
                 pic_url=pic_url,
                 uid=uid,
+                source="query_weibodynamic",
             )
             dyn_commit(
                 "weibo", uid, mblog_id, content, pic_url, old_ts, DYNAMIC_DICT[uid]
@@ -495,6 +509,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                     icon=icon_path,
                     pic_url=pic_url,
                     uid=uid,
+                    source="query_weibodynamic",
                 )
                 notified = True
         dyn_commit(
@@ -551,6 +566,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                         icon=icon_path,
                         pic_url=pic_url,
                         uid=uid,
+                        source="query_weibodynamic",
                     )
             for _id in del_list:
                 del DYNAMIC_DICT[uid][_id]
@@ -570,6 +586,7 @@ def query_weibodynamic(uid, reporter) -> bool:
         icon=icon_path,
         on_click=f"https://m.weibo.cn/profile/{uid}",
         uid=uid,
+        source="query_weibodynamic",
     )
     return get_active(DYNAMIC_DICT, uid)
 

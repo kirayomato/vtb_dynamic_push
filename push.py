@@ -1,6 +1,5 @@
 import json
-from pathlib import Path
-import sys
+from functools import partial
 from urllib.parse import quote
 from logger import logger
 import requests
@@ -387,11 +386,6 @@ def notify(
     source=None,
     **kwargs,
 ):
-    if source is None:
-        # 来源默认取 notify 直接调用方的「模块.函数」全名（logger 告警链路即模块 logger）
-        frame = sys._getframe(1)
-        stem = Path(frame.f_code.co_filename).stem
-        source = f"{stem}.{frame.f_code.co_qualname}"
     if body:
         body = str(body)
         body = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", body)
@@ -438,4 +432,4 @@ def notify(
 
 
 # 报错告警接入推送
-logger.set_error_notifier(notify)
+logger.set_error_notifier(partial(notify, source="utils"))

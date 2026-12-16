@@ -219,6 +219,7 @@ def query_afddynamic(uid, cookie, reporter, intervals_second):
         color=Fore.LIGHTCYAN_EX,
         on_click=home_url,
         icon_path=icon_path,
+        source="query_afddynamic",
     )
     chk_diff(face, USER_FACE_DICT, "爱发电头像", pic=face)
     chk_diff(sign, USER_SIGN_DICT, "爱发电签名")
@@ -248,6 +249,7 @@ def query_afddynamic(uid, cookie, reporter, intervals_second):
             icon=icon_path,
             pic_url=pic_url,
             uid=uid,
+            source="query_afddynamic",
         )
         dyn_commit(
             "afd", uid, dynamic_id, content, pic_url, dynamic_time, DYNAMIC_DICT[uid]
@@ -278,6 +280,7 @@ def query_afddynamic(uid, cookie, reporter, intervals_second):
                 icon=icon_path,
                 pic_url=pic_url,
                 uid=uid,
+                source="query_afddynamic",
             )
     for _id in del_list:
         del DYNAMIC_DICT[uid][_id]
@@ -361,6 +364,7 @@ def query_afdplan(sleep, headers, cookie, uid, uname, real_uid, home_url, icon_p
             icon=icon_path,
             pic_url=pic_url,
             uid=uid,
+            source="query_afdplan",
         )
         PLAN_DICT[uid][plan_id] = content, pic_url
         _save_plans(uid)
@@ -389,6 +393,7 @@ def query_afdplan(sleep, headers, cookie, uid, uname, real_uid, home_url, icon_p
                 icon=icon_path,
                 pic_url=pic_url,
                 uid=uid,
+                source="query_afdplan",
             )
     for _id in del_list:
         del PLAN_DICT[uid][_id]

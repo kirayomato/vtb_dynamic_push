@@ -121,6 +121,7 @@ class CookieSuspend:
                 f"{self.name}查询已暂停",
                 "Cookie仍未更新, 更新后自动恢复",
                 on_click=self.on_click,
+                source="utils",
             )
         return True
 
@@ -142,6 +143,7 @@ class CookieSuspend:
             f"{self.name}查询已暂停",
             f"Cookie连续失效{self.limit}次, 更新Cookie后自动恢复",
             on_click=self.on_click,
+            source="utils",
         )
         return True
 
@@ -277,6 +279,7 @@ def check_diff(
     icon_path,
     pic=None,
     image=None,
+    source="utils",
 ):
     if ori != _dict[uid]:
         msg = f"【{uname}】更改了{info_name}"
@@ -296,6 +299,7 @@ def check_diff(
             pic_url=pic,
             image=image,
             uid=uid,
+            source=source,
         )
         _dict[uid] = ori
 

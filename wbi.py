@@ -95,7 +95,12 @@ def _update_wbi_key(headers, cookie):
         return make_key(img_key, sub_key)
     elif data["code"] == -101:
         logger.warning("B站Cookie无效, 更新wbi失败", prefix)
-        notify("B站Cookie无效", "更新wbi失败", on_click="https://www.bilibili.com/")
+        notify(
+            "B站Cookie无效",
+            "更新wbi失败",
+            on_click="https://www.bilibili.com/",
+            source="utils",
+        )
         raise CookieExpired("nav 返回 -101")
     else:
         logger.error(f"获取WBI keys失败:\n {data}", prefix)
