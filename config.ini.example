@@ -15,6 +15,8 @@ proxy_host = 127.0.0.1:5001
 [windows_toast]
 # Windows 弹窗通知是否显示图片 true/false
 enable_image = true
+# Windows 弹窗通知是否显示头像 true/false
+enable_icon = true
 
 [weibo]
 # 是否启用动态推送 true/false

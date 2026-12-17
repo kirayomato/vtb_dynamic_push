@@ -120,7 +120,8 @@
 - `proxy_host` 格式 `{IP}:{PORT}` 图片链接会被替换为 `http://{proxy_host}/proxy?url={image_url}` 需要接收信息的一方可以访问到 `proxy_host`
 
 `windows_toast`下的参数
-- `enable_image` Windows 弹窗通知是否显示图片，设为 `false` 关闭（不影响其他推送渠道的图片）
+- `enable_image` Windows 弹窗通知是否显示图片，设为 `false` 关闭
+- `enable_icon` Windows 弹窗通知是否显示头像，设为 `false` 关闭
 
 #### 2.填写Cookie
 
