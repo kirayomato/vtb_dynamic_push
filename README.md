@@ -119,6 +119,9 @@
 - `enable` 是否启用图片反代服务。由于微博图片限制headers，在推送中直接使用图片链接将会无法显示图片，需要使用反代服务
 - `proxy_host` 格式 `{IP}:{PORT}` 图片链接会被替换为 `http://{proxy_host}/proxy?url={image_url}` 需要接收信息的一方可以访问到 `proxy_host`
 
+`windows_toast`下的参数
+- `enable_image` Windows 弹窗通知是否显示图片，设为 `false` 关闭（不影响其他推送渠道的图片）
+
 #### 2.填写Cookie
 
 在`BiliCookies.json`文件中填写b站Cookie，在`WeiboCookies.json`文件中填写微博Cookie

@@ -462,6 +462,10 @@ def notify(
             }
         else:
             button = None
+        if kwargs.get("image") and (
+            global_config.get("windows_toast", "enable_image", "true") != "true"
+        ):
+            kwargs.pop("image", None)
         win_notify(
             title=title,
             body=body,

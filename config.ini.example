@@ -12,6 +12,10 @@ static_weight_bili_dy = 1932862336:5.0
 enable = false
 proxy_host = 127.0.0.1:5001
 
+[windows_toast]
+# Windows 弹窗通知是否显示图片 true/false
+enable_image = true
+
 [weibo]
 # 是否启用动态推送 true/false
 enable_dynamic_push = true
