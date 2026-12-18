@@ -1,6 +1,7 @@
 import configparser
 import os
 import re
+import secrets
 import traceback
 from colorama import Fore, Style
 from logger import logger
@@ -174,3 +175,59 @@ general_headers = {
 
 #: 全局配置单例，各模块统一从这里取
 global_config = Config()
+
+
+def ensure_server_token():
+    """确保 [server] token 有值；为空时生成随机 token 并写回配置文件。
+
+    按行替换而不是整份重写，保留配置文件的注释与格式。
+    """
+    token = global_config.get("server", "token", "")
+    if token:
+        return token
+    token = secrets.token_urlsafe(24)
+    path = global_config._path
+    lines = []
+    newline = "\n"
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8-sig", newline="") as f:
+            raw = f.read()
+        if "\r\n" in raw:
+            newline = "\r\n"
+        lines = raw.splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if line.strip() == "[server]"), None
+    )
+    if start is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines += ["[server]", f"token = {token}"]
+    else:
+        end = next(
+            (
+                i
+                for i in range(start + 1, len(lines))
+                if lines[i].strip().startswith("[")
+            ),
+            len(lines),
+        )
+        idx = next(
+            (
+                i
+                for i in range(start + 1, end)
+                if lines[i].split("=", 1)[0].strip() == "token"
+            ),
+            None,
+        )
+        if idx is None:
+            lines.insert(start + 1, f"token = {token}")
+        else:
+            lines[idx] = f"token = {token}"
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(newline.join(lines) + newline)
+    with global_config._lock:
+        if not global_config._config.has_section("server"):
+            global_config._config.add_section("server")
+        global_config._config.set("server", "token", token)
+    logger.info(f"服务端 token 为空, 已自动生成并写入配置: {token}", prefix)
+    return token

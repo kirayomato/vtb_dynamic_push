@@ -7,7 +7,7 @@ import uvicorn
 from colorama import Fore, init
 
 import web
-from config import global_config as config
+from config import global_config as config, ensure_server_token
 from logger import logger, output_manager, Slot
 from push import notify
 from qq_bot import start_qq_push
@@ -267,6 +267,8 @@ def run_server():
 
 if __name__ == "__main__":
     init(autoreset=True)
+    if not CLIENT:
+        ensure_server_token()
     # 从本地数据库恢复各平台状态，必须在任何查询线程启动之前完成，
     # 否则线程会先跑到初始化分支，把已有状态当成"新用户"重新拉取一遍。
     init_bili_state()
