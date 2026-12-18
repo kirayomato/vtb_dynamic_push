@@ -1,6 +1,6 @@
 import threading
 from random import random
-from time import sleep
+from time import sleep, time
 import traceback
 
 import uvicorn
@@ -17,18 +17,33 @@ from query_bili import (
     init_state as init_bili_state,
 )
 from query_weibo import (
-    query_valid,
     USER_NAME_DICT as WEIBO_NAME_DICT,
     init_state as init_weibo_state,
 )
-from server_query import (
-    query_bilidynamic,
-    query_live_status_batch,
-    query_weibodynamic,
-    query_afddynamic,
-)
 from scheduler import Scheduler
 from web import app
+
+#: 运行角色：client 不直接抓取平台数据，改为拉取服务端快照后本地处理
+CLIENT = config.get("client", "role", "server") == "client"
+
+if CLIENT:
+    from remote_query import (
+        get_targets,
+        issue_loop,
+        query_bilidynamic,
+        query_live_status_batch,
+        query_weibodynamic,
+        query_afddynamic,
+        query_valid,
+    )
+else:
+    from server_query import (
+        query_bilidynamic,
+        query_live_status_batch,
+        query_weibodynamic,
+        query_afddynamic,
+    )
+    from query_weibo import query_valid
 
 
 def crash_handler(args):
@@ -54,12 +69,48 @@ def read_uids(section, key, prefix):
     """读 uid 列表并拆分。
 
     未配置视为该平台未使用，提示后返回 None，调用方据此结束线程。
+    客户端从服务端拉取目标配置。
     """
-    uid_list = config.get(section, key)
-    if not uid_list:
+    if CLIENT:
+        uids = _remote_targets().get(section, {}).get(key)
+    else:
+        uid_list = config.get(section, key)
+        uids = uid_list.split(",") if uid_list else None
+    if not uids:
         logger.warning("未填写UID", prefix)
         return None
-    return uid_list.split(",")
+    return uids
+
+
+_targets_cache = {}
+_targets_ts = 0.0
+
+
+def _remote_targets():
+    """客户端拉取服务端目标配置，失败时沿用上次结果。
+
+    首次拉取失败会阻塞重试，避免 uid 为空让轮询循环空转。
+    """
+    global _targets_cache, _targets_ts
+    if _targets_cache and time() - _targets_ts < 10:
+        return _targets_cache
+    while True:
+        try:
+            _targets_cache = get_targets()
+            _targets_ts = time()
+            return _targets_cache
+        except Exception as e:
+            logger.error(f"获取服务端目标配置失败【{e}】", "【客户端】")
+            if _targets_cache:
+                return _targets_cache
+            sleep(5)
+
+
+def enabled(section, key):
+    """平台开关：客户端以服务端下发的目标配置为准。"""
+    if CLIENT:
+        return bool(_remote_targets().get(section, {}).get(key))
+    return config.get(section, key) == "true"
 
 
 def report_ready(slot, uids, names, prefix, color):
@@ -99,7 +150,7 @@ def run_user(sched, uid, query, prefix):
 def bili_dynamic_loop():
     """B 站动态：按用户权重轮转，逐用户抓取。"""
     prefix = "【查询B站动态】"
-    if config.get("bili", "enable_dynamic_push") != "true":
+    if not enabled("bili", "enable_dynamic_push"):
         logger.warning("未开启动态推送功能", prefix)
         return
     output_manager.inc_cnt()
@@ -124,7 +175,7 @@ def bili_dynamic_loop():
 def bili_live_loop():
     """B 站直播：一轮一次批量查询，轮间休眠。"""
     prefix = "【查询B站直播】"
-    if config.get("bili", "enable_living_push") != "true":
+    if not enabled("bili", "enable_living_push"):
         logger.warning("未开启直播推送功能", prefix)
         return
     output_manager.inc_cnt()
@@ -146,7 +197,7 @@ def bili_live_loop():
 def weibo_loop():
     """微博：按用户权重轮转，逐用户抓取；每轮先校验一次 Cookie 有效性。"""
     prefix = "【查询微博动态】"
-    if config.get("weibo", "enable_dynamic_push") != "true":
+    if not enabled("weibo", "enable_dynamic_push"):
         logger.warning("未开启微博推送功能", prefix)
         return
     output_manager.inc_cnt()
@@ -189,7 +240,7 @@ def weibo_loop():
 def afd_loop():
     """爱发电：一轮内每个 uid 只查一次。"""
     prefix = "【查询爱发电】"
-    if config.get("afd", "enable_dynamic_push") != "true":
+    if not enabled("afd", "enable_dynamic_push"):
         logger.warning("未开启动态推送功能", prefix)
         return
     output_manager.inc_cnt()
@@ -222,14 +273,17 @@ if __name__ == "__main__":
     init_weibo_state()
     init_afd_state()
     # 列表顺序即线程启动顺序，线程名同时用于崩溃通知里的任务标识
-    for name, target in [
+    threads = [
         ("QQ推送", start_qq_push),
         ("查询B站动态", bili_dynamic_loop),
         ("查询B站直播", bili_live_loop),
         ("查询微博动态", weibo_loop),
         ("查询爱发电", afd_loop),
         ("web服务", run_server),
-    ]:
+    ]
+    if CLIENT:
+        threads.insert(1, ("监听服务端事件", issue_loop))
+    for name, target in threads:
         threading.Thread(target=target, daemon=True, name=name).start()
     while True:
         output_manager.refresh()
