@@ -171,6 +171,15 @@ web界面顶部提供「SQL 浏览器」，可直接查看 `data/state.db` 中�
 - 单次最多返回 1000 行，执行超过 5 秒会被自动中断，避免误写全表扫描拖慢服务
 - 点击左侧表名可查看字段结构，并按该表的时间列倒序预览前 100 行（如 `dynamics.ts`、`kv.updated_at`，新的在前）；`Ctrl+Enter` 快捷执行
 - `dynamics` 表主键为 `(platform, uid, item_id, revision)`，同一条动态被编辑后会多出一行版本记录。查看某条的编辑历史：`SELECT * FROM dynamics WHERE item_id = '动态id' ORDER BY revision`（`edited_at` 为该版本的编辑时间，原始版本为空）
+
+#### 5.服务端-客户端模式（可选）
+
+默认 `[client] role = server`，与上面的独立运行完全相同。若希望一台机器只抓取数据、其他机器接收通知并各自落库，可拆分运行：
+
+- 服务端：`config.ini` 中设置 `[server] token = 任意随机串`，照常启动 `python main.py`。服务端执行完整管线（落库、下图、通知），同时通过 `/api/snapshot/*` 暴露每个用户最近一次抓取快照，通过 `/api/issues` 暴露抓取阶段的告警日志与通知。所有接口都要求请求头 `X-Token` 与服务端 token 一致，token 留空时拒绝全部请求。
+- 客户端：在另一台机器或另一个目录放一份 `config.ini`，设置 `[client] role = client`、`server_url = http://服务端地址:5000`、`token = 与服务端一致`。客户端同样启动 `python main.py`，但不再查询各平台，而是从服务端拉取快照后执行与本地运行相同的处理管线（state.db、图片、日志、通知、web 面板都保留在自己的目录）。
+- 客户端的监控开关与 uid 列表以服务端为准（`/api/targets`），本地配置只需保留扫描间隔、特别关注列表、通知与图片相关配置；Cookie 可留空。
+- 服务端重启后快照清空，客户端会短暂跳过若干轮，等服务端重新抓到数据后自动恢复。
 ## 声明
 
 - 本仓库发布的`vtb_dynamic_push`项目中涉及的任何脚本，仅用于测试和学习研究，禁止用于商业用途

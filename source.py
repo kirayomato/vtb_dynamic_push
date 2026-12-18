@@ -64,12 +64,13 @@ class IssueHub:
     def wait(self, since, timeout):
         """返回 (items, cursor, dropped)。
 
-        since 为 None 表示从当前位置开始，不重放历史事件；超时无事件返回空列表。
+        since 是最后已处理的事件 id，-1 表示从头开始；None 表示从当前位置开始，
+        不重放历史事件。cursor 是当前最新事件 id，无事件时为 -1。
         dropped 表示 since 与当前最旧事件之间已有被淘汰的事件。
         """
         with self._cond:
             if since is None:
-                return [], self._next_id, False
+                return [], self._next_id - 1, False
             deadline = time.time() + timeout
             while True:
                 items = [i for i in self._items if i["id"] > since]
@@ -80,7 +81,7 @@ class IssueHub:
                     break
                 self._cond.wait(remaining)
             dropped = bool(self._items) and since < self._items[0]["id"] - 1
-            return items, self._next_id, dropped
+            return items, self._next_id - 1, dropped
 
 
 snapshots = SnapshotStore()
