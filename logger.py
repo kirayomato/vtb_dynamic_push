@@ -189,15 +189,16 @@ class mylogger:
     def warning(self, msg, prefix="", color=Fore.YELLOW):
         self._log_message("warning", msg, prefix, color)
 
-    def error(self, msg, prefix="", color=Fore.RED):
-        self.error_count.append(time())
-        while len(self.error_count) and time() - self.error_count[0] > 3600:
-            self.error_count.popleft()
-        if len(self.error_count) == 10 and self.error_notifier is not None:
-            self.error_notifier(
-                "检测到大量报错",
-                f"一小时内累计报错{len(self.error_count)}次，请检查运行状态",
-            )
+    def error(self, msg, prefix="", color=Fore.RED, count=True):
+        if count:
+            self.error_count.append(time())
+            while len(self.error_count) and time() - self.error_count[0] > 3600:
+                self.error_count.popleft()
+            if len(self.error_count) == 10 and self.error_notifier is not None:
+                self.error_notifier(
+                    "检测到大量报错",
+                    f"一小时内累计报错{len(self.error_count)}次，请检查运行状态",
+                )
 
         self._log_message("error", msg, prefix, color)
 

@@ -71,6 +71,9 @@ class IssueHub:
         with self._cond:
             if since is None:
                 return [], self._next_id - 1, False
+            # 游标超出当前最新事件 id 说明服务端重启过，从头开始拉取
+            if since > self._next_id - 1:
+                since = -1
             deadline = time.time() + timeout
             while True:
                 items = [i for i in self._items if i["id"] > since]

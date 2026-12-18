@@ -42,8 +42,8 @@ else:
         query_live_status_batch,
         query_weibodynamic,
         query_afddynamic,
+        query_weibo_valid as query_valid,
     )
-    from query_weibo import query_valid
 
 
 def crash_handler(args):

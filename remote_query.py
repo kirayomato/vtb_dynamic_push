@@ -124,7 +124,7 @@ def _replay(issue):
     if kind == "log":
         msg, pfx = issue.get("msg", ""), issue.get("prefix", "")
         if issue.get("level") == "error":
-            logger.error(msg, pfx)
+            logger.error(msg, pfx, count=False)
         else:
             logger.warning(msg, pfx)
     elif kind == "notify":

@@ -20,7 +20,7 @@ from query_bili import (
     fetch_live_status_batch,
     process_live_status_batch,
 )
-from query_weibo import fetch_weibo_dynamic, process_weibo_dynamic
+from query_weibo import fetch_weibo_dynamic, process_weibo_dynamic, query_valid
 
 
 def query_bilidynamic(uid, reporter) -> bool:
@@ -44,6 +44,12 @@ def query_live_status_batch(uid_list, reporter):
         return
     source.snapshots.publish("bili_live", "", {"live": live_status_list})
     process_live_status_batch(live_status_list, reporter)
+
+
+def query_weibo_valid(uid, cookie):
+    """在抓取窗口内校验微博 Cookie，告警会进入异常事件队列。"""
+    with source.fetch_scope():
+        return query_valid(uid, cookie)
 
 
 def query_weibodynamic(uid, reporter) -> bool:
