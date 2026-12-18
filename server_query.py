@@ -8,6 +8,8 @@ import time
 from random import random
 
 import source
+from logger import logger
+from push import notify
 from query_afd import (
     fetch_afd_posts,
     fetch_afd_plans,
@@ -46,10 +48,27 @@ def query_live_status_batch(uid_list, reporter):
     process_live_status_batch(live_status_list, reporter)
 
 
+_weibo_valid_failures = 0
+
+
 def query_weibo_valid(uid, cookie):
-    """在抓取窗口内校验微博 Cookie，告警会进入异常事件队列。"""
+    """在抓取窗口内校验微博 Cookie，连续失败告警会进入异常事件队列。"""
+    global _weibo_valid_failures
     with source.fetch_scope():
-        return query_valid(uid, cookie)
+        if query_valid(uid, cookie):
+            _weibo_valid_failures = 0
+            return True
+        _weibo_valid_failures += 1
+        # 连续失败 3 次才告警一次，避开网络抖动造成的误报
+        if _weibo_valid_failures % 3 == 0:
+            logger.warning(f"微博Cookie无效, 无法查看{uid}的粉见内容", "【查询微博动态】")
+            notify(
+                "微博Cookie无效",
+                f"无法查看{uid}的粉见内容",
+                on_click="https://m.weibo.cn/",
+                source="utils",
+            )
+        return False
 
 
 def query_weibodynamic(uid, reporter) -> bool:

@@ -102,7 +102,7 @@ def _remote_targets():
             _targets_ts = time()
             return _targets_cache
         except Exception as e:
-            logger.error(f"获取服务端目标配置失败【{e}】", "【客户端】")
+            logger.warning(f"获取服务端目标配置失败【{e}】", "【客户端】")
             if _targets_cache:
                 return _targets_cache
             sleep(5)
@@ -222,7 +222,6 @@ def weibo_loop():
     logger.info("开始检测微博", prefix, Fore.GREEN)
     sched = Scheduler("weibo")
     web.scheduler_registry["weibo"] = sched
-    failures = 0
 
     while True:
         uids = read_uids("weibo", "uid_list", prefix)
@@ -230,21 +229,7 @@ def weibo_loop():
             return
         if config.get("weibo", "enable_cookie_check") == "true":
             check_uid = config.get("weibo", "cookie_check_uid")
-            if query_valid(check_uid, config.WeiboCookies):
-                failures = 0
-            else:
-                failures += 1
-                # 连续失败 3 次才告警一次，避开网络抖动造成的误报
-                if failures % 3 == 0:
-                    logger.warning(
-                        f"微博Cookie无效, 无法查看{check_uid}的粉见内容", prefix
-                    )
-                    notify(
-                        "微博Cookie无效",
-                        f"无法查看{check_uid}的粉见内容",
-                        on_click="https://m.weibo.cn/",
-                        source="utils",
-                    )
+            query_valid(check_uid, config.WeiboCookies)
         sched.update_targets(uids)
         for _ in range(len(uids)):
             uid = sched.next_target()
