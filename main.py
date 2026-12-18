@@ -69,12 +69,14 @@ def read_uids(section, key, prefix):
     """读 uid 列表并拆分。
 
     未配置视为该平台未使用，提示后返回 None，调用方据此结束线程。
-    客户端从服务端拉取目标配置。
+    客户端优先使用本地填写的 uid 列表，留空时沿用服务端下发的目标配置。
     """
-    if CLIENT:
+    uid_list = config.get(section, key)
+    if CLIENT and (uid_list or "").strip():
+        uids = [u.strip() for u in uid_list.split(",") if u.strip()]
+    elif CLIENT:
         uids = _remote_targets().get(section, {}).get(key)
     else:
-        uid_list = config.get(section, key)
         uids = uid_list.split(",") if uid_list else None
     if not uids:
         logger.warning("未填写UID", prefix)
@@ -107,10 +109,13 @@ def _remote_targets():
 
 
 def enabled(section, key):
-    """平台开关：客户端以服务端下发的目标配置为准。"""
+    """平台开关：客户端优先用本地配置，未填写时沿用服务端下发的目标配置。"""
+    value = config.get(section, key, "")
     if CLIENT:
+        if value in ("true", "false"):
+            return value == "true"
         return bool(_remote_targets().get(section, {}).get(key))
-    return config.get(section, key) == "true"
+    return value == "true"
 
 
 def report_ready(slot, uids, names, prefix, color):
