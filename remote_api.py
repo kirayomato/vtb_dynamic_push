@@ -26,6 +26,23 @@ def _snapshot(kind, key):
     return snap
 
 
+def _parse_uids(uids):
+    """解析逗号分隔的 uid 过滤列表，未传时返回 None 表示不过滤。"""
+    raw = (uids or "").strip()
+    if not raw:
+        return None
+    return {u.strip() for u in raw.split(",") if u.strip()}
+
+
+def _batch(kind, request, since, uids, shape):
+    _require_token(request)
+    data = source.snapshots.changes(kind, since, _parse_uids(uids))
+    return {
+        "cursor": data["cursor"],
+        "snapshots": {key: shape(snap) for key, snap in data["snapshots"].items()},
+    }
+
+
 @router.get("/health")
 def health(request: Request):
     _require_token(request)
@@ -72,6 +89,63 @@ def afd(request: Request, uid: str):
         "posts": snap["payload"]["posts"],
         "plans": snap["payload"]["plans"],
     }
+
+
+@router.get("/snapshots/bili/dynamic")
+def bili_dynamic_batch(request: Request, since: str = "", uids: str = ""):
+    return _batch(
+        "bili_dynamic",
+        request,
+        since,
+        uids,
+        lambda snap: {
+            "fetched_at": snap["fetched_at"],
+            "items": snap["payload"]["items"],
+        },
+    )
+
+
+@router.get("/snapshots/bili/live")
+def bili_live_batch(request: Request, since: str = "", uids: str = ""):
+    _require_token(request)
+    wanted = _parse_uids(uids)
+    data = source.snapshots.changes("bili_live", since)
+    snapshots = {}
+    for key, snap in data["snapshots"].items():
+        live = snap["payload"]["live"]
+        if wanted is not None:
+            live = {k: v for k, v in live.items() if k in wanted}
+        snapshots[key] = {"fetched_at": snap["fetched_at"], "live": live}
+    return {"cursor": data["cursor"], "snapshots": snapshots}
+
+
+@router.get("/snapshots/weibo")
+def weibo_batch(request: Request, since: str = "", uids: str = ""):
+    return _batch(
+        "weibo",
+        request,
+        since,
+        uids,
+        lambda snap: {
+            "fetched_at": snap["fetched_at"],
+            "payload": snap["payload"]["payload"],
+        },
+    )
+
+
+@router.get("/snapshots/afd")
+def afd_batch(request: Request, since: str = "", uids: str = ""):
+    return _batch(
+        "afd",
+        request,
+        since,
+        uids,
+        lambda snap: {
+            "fetched_at": snap["fetched_at"],
+            "posts": snap["payload"]["posts"],
+            "plans": snap["payload"]["plans"],
+        },
+    )
 
 
 @router.get("/issues")

@@ -1,10 +1,11 @@
-"""客户端数据源：从服务端拉取抓取快照与异常事件，替代直接抓取平台数据。
+"""客户端数据源：从服务端增量拉取抓取快照与异常事件，替代直接抓取平台数据。
 
 除取数外，后续处理复用与本地运行相同的 process 管线，因此落库、下图、
 通知与 web 面板的行为与独立运行一致。
 """
 
 import time
+import traceback
 
 import requests
 from colorama import Fore
@@ -37,8 +38,8 @@ def get_targets():
     return resp.json()
 
 
-def _fetch(path, params=None, timeout=15):
-    """请求服务端快照接口，返回 JSON；404/鉴权失败/网络错误返回 None。"""
+def _fetch(path, params=None, timeout=15, log_404=False):
+    """请求服务端接口，返回 JSON；鉴权失败/网络错误返回 None。"""
     try:
         resp = requests.get(
             f"{_base_url()}{path}",
@@ -50,6 +51,8 @@ def _fetch(path, params=None, timeout=15):
         logger.warning(f"请求服务端失败: {e}", prefix)
         return None
     if resp.status_code == 404:
+        if log_404:
+            logger.warning(f"服务端接口不存在, 请确认服务端版本: {path}", prefix)
         return None
     if not resp.ok:
         logger.warning(
@@ -63,60 +66,88 @@ def _fetch(path, params=None, timeout=15):
         return None
 
 
-def query_bilidynamic(uid, reporter) -> bool:
-    """处理服务端 B 站动态快照，返回本地权重。"""
-    if uid is None:
-        return False
-    uid = str(uid)
-    snap = _fetch("/api/snapshot/bili/dynamic", {"uid": uid})
-    if snap is None:
-        return False
-    return process_bili_dynamic(uid, snap["items"], reporter)
+def _pull(path, uids, cursor):
+    params = {"uids": ",".join(str(u) for u in uids)}
+    if cursor:
+        params["since"] = cursor
+    return _fetch(path, params, timeout=30, log_404=True)
 
 
-def query_live_status_batch(uid_list, reporter):
-    """处理服务端 B 站直播状态快照。"""
-    if not uid_list:
-        return
-    snap = _fetch(
-        "/api/snapshot/bili/live", {"uids": ",".join(map(str, uid_list))}
-    )
-    if snap is None:
-        return
-    live = snap.get("live") or {}
-    if live:
-        process_live_status_batch(live, reporter)
+def pull_bili_dynamic(uids, cursor, reporter):
+    """拉取增量 B 站动态快照并处理，返回 (新游标, {uid: 权重})。"""
+    data = _pull("/api/snapshots/bili/dynamic", uids, cursor)
+    if data is None:
+        return cursor, {}
+    weights = {}
+    for uid, snap in (data.get("snapshots") or {}).items():
+        try:
+            weight = process_bili_dynamic(uid, snap["items"], reporter)
+            if weight is not False and type(weight) is int:
+                weights[uid] = weight
+        except BaseException as e:
+            logger.error(
+                f"【{uid}】出错【{e}】：{traceback.format_exc()}", "【查询B站动态】"
+            )
+    return data.get("cursor") or cursor, weights
 
 
-def query_weibodynamic(uid, reporter) -> bool:
-    """处理服务端微博快照，返回本地权重。"""
-    if uid is None:
-        return False
-    snap = _fetch("/api/snapshot/weibo", {"uid": uid})
-    if snap is None:
-        return False
-    return process_weibo_dynamic(uid, snap["payload"], reporter)
+def pull_live_status(uids, cursor, reporter):
+    """拉取增量 B 站直播状态快照并处理，返回新游标。"""
+    data = _pull("/api/snapshots/bili/live", uids, cursor)
+    if data is None:
+        return cursor
+    for snap in (data.get("snapshots") or {}).values():
+        try:
+            live = snap.get("live")
+            if live:
+                process_live_status_batch(live, reporter)
+        except BaseException as e:
+            logger.error(f"出错【{e}】：{traceback.format_exc()}", "【查询B站直播】")
+    return data.get("cursor") or cursor
+
+
+def pull_weibo(uids, cursor, reporter):
+    """拉取增量微博快照并处理，返回 (新游标, {uid: 权重})。"""
+    data = _pull("/api/snapshots/weibo", uids, cursor)
+    if data is None:
+        return cursor, {}
+    weights = {}
+    for uid, snap in (data.get("snapshots") or {}).items():
+        try:
+            weight = process_weibo_dynamic(uid, snap["payload"], reporter)
+            if weight is not False and type(weight) is int:
+                weights[uid] = weight
+        except BaseException as e:
+            logger.error(
+                f"【{uid}】出错【{e}】：{traceback.format_exc()}", "【查询微博动态】"
+            )
+    return data.get("cursor") or cursor, weights
+
+
+def pull_afd(uids, cursor, reporter):
+    """拉取增量爱发电快照并处理，返回新游标。"""
+    data = _pull("/api/snapshots/afd", uids, cursor)
+    if data is None:
+        return cursor
+    for uid, snap in (data.get("snapshots") or {}).items():
+        try:
+            payload = snap.get("posts")
+            if payload is None:
+                continue
+            if not process_afd_posts(uid, payload, reporter):
+                continue
+            cards = snap.get("plans")
+            if cards is None:
+                continue
+            process_afd_plans(uid, cards, payload, reporter)
+        except BaseException as e:
+            logger.error(f"【{uid}】出错【{e}】：{traceback.format_exc()}", "【查询爱发电】")
+    return data.get("cursor") or cursor
 
 
 def query_valid(uid, cookie):
     """客户端不做 Cookie 校验，Cookie 失效由服务端下发。"""
     return True
-
-
-def query_afddynamic(uid, cookie, reporter, intervals_second):
-    """处理服务端爱发电快照（动态与计划）。"""
-    snap = _fetch("/api/snapshot/afd", {"uid": uid})
-    if snap is None:
-        return
-    payload = snap.get("posts")
-    if payload is None:
-        return
-    if not process_afd_posts(uid, payload, reporter):
-        return
-    cards = snap.get("plans")
-    if cards is None:
-        return
-    process_afd_plans(uid, cards, payload, reporter)
 
 
 def _replay(issue):

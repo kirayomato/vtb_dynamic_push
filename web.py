@@ -6,6 +6,7 @@ from collections import deque
 from datetime import datetime
 from dataclasses import dataclass, asdict
 from fastapi import FastAPI, Request, Body
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
@@ -14,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from logger import output_stream
 
 app = FastAPI()
+app.add_middleware(GZipMiddleware, minimum_size=500)
 templates = Jinja2Templates(directory="templates")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 

@@ -30,10 +30,10 @@ if CLIENT:
     from remote_query import (
         get_targets,
         issue_loop,
-        query_bilidynamic,
-        query_live_status_batch,
-        query_weibodynamic,
-        query_afddynamic,
+        pull_afd,
+        pull_bili_dynamic,
+        pull_live_status,
+        pull_weibo,
         query_valid,
     )
 else:
@@ -65,6 +65,23 @@ def crash_handler(args):
 threading.excepthook = crash_handler
 
 
+_unknown_targets = {}
+
+
+def _warn_unknown_targets(section, key, unknown, prefix):
+    """本地配置了服务端目标列表里没有的 uid 时告警，同一批未知 uid 只提示一次。"""
+    unknown = tuple(sorted(set(unknown)))
+    if _unknown_targets.get((section, key)) == unknown:
+        return
+    if unknown:
+        logger.warning(
+            f"本地UID不在服务端目标配置中, 服务端不会抓取: {','.join(unknown)}", prefix
+        )
+        _unknown_targets[(section, key)] = unknown
+    else:
+        _unknown_targets.pop((section, key), None)
+
+
 def read_uids(section, key, prefix):
     """读 uid 列表并拆分。
 
@@ -74,6 +91,10 @@ def read_uids(section, key, prefix):
     uid_list = config.get(section, key)
     if CLIENT and (uid_list or "").strip():
         uids = [u.strip() for u in uid_list.split(",") if u.strip()]
+        server_uids = set(_remote_targets().get(section, {}).get(key) or [])
+        _warn_unknown_targets(
+            section, key, [uid for uid in uids if uid not in server_uids], prefix
+        )
     elif CLIENT:
         uids = _remote_targets().get(section, {}).get(key)
     else:
@@ -172,20 +193,43 @@ def bili_dynamic_loop():
     sched = Scheduler("bili_dy")
     web.scheduler_registry["bili_dy"] = sched
 
-    while True:
-        uids = read_uids("bili", "dynamic_uid_list", prefix)
-        if uids is None:
-            return
-        sched.update_targets(uids)
-        for _ in range(len(uids)):
-            uid = sched.next_target()
-            if uid:
-                run_user(sched, uid, query_bilidynamic, prefix)
+    if CLIENT:
+        cursor = None
+        last_uids = None
+        while True:
+            uids = read_uids("bili", "dynamic_uid_list", prefix)
+            if uids is None:
+                return
+            if set(uids) != last_uids:
+                cursor = None
+                last_uids = set(uids)
+            sched.update_targets(uids)
+            try:
+                cursor, weights = pull_bili_dynamic(uids, cursor, output_manager)
+                for uid, weight in weights.items():
+                    sched.update(uid, weight)
+            except BaseException as e:
+                logger.error(f"出错【{e}】：{traceback.format_exc()}", prefix)
+            report_ready(Slot.BILI, uids, BILI_NAME_DICT, prefix, Fore.LIGHTBLUE_EX)
             seconds = read_interval(
                 "bili_dynamic_intervals_second", "bili", "dynamic_intervals_second"
             )
             sleep(max(1, seconds) * (1 + random() / 10))
-        report_ready(Slot.BILI, uids, BILI_NAME_DICT, prefix, Fore.LIGHTBLUE_EX)
+    else:
+        while True:
+            uids = read_uids("bili", "dynamic_uid_list", prefix)
+            if uids is None:
+                return
+            sched.update_targets(uids)
+            for _ in range(len(uids)):
+                uid = sched.next_target()
+                if uid:
+                    run_user(sched, uid, query_bilidynamic, prefix)
+                seconds = read_interval(
+                    "bili_dynamic_intervals_second", "bili", "dynamic_intervals_second"
+                )
+                sleep(max(1, seconds) * (1 + random() / 10))
+            report_ready(Slot.BILI, uids, BILI_NAME_DICT, prefix, Fore.LIGHTBLUE_EX)
 
 
 def bili_live_loop():
@@ -197,19 +241,39 @@ def bili_live_loop():
     output_manager.inc_cnt()
     logger.info("开始检测直播", prefix, Fore.GREEN)
 
-    while True:
-        uids = read_uids("bili", "live_uid_list", prefix)
-        if uids is None:
-            return
-        seconds = read_interval(
-            "bili_live_intervals_second", "bili", "live_intervals_second"
-        )
-        try:
-            query_live_status_batch(set(uids), output_manager)
-        except BaseException as e:
-            logger.error(f"出错【{e}】：{traceback.format_exc()}", prefix)
-        report_ready(Slot.LIVE, uids, BILI_NAME_DICT, prefix, Fore.CYAN)
-        sleep(seconds * (1 + random() / 10))
+    if CLIENT:
+        cursor = None
+        last_uids = None
+        while True:
+            uids = read_uids("bili", "live_uid_list", prefix)
+            if uids is None:
+                return
+            if set(uids) != last_uids:
+                cursor = None
+                last_uids = set(uids)
+            seconds = read_interval(
+                "bili_live_intervals_second", "bili", "live_intervals_second"
+            )
+            try:
+                cursor = pull_live_status(uids, cursor, output_manager)
+            except BaseException as e:
+                logger.error(f"出错【{e}】：{traceback.format_exc()}", prefix)
+            report_ready(Slot.LIVE, uids, BILI_NAME_DICT, prefix, Fore.CYAN)
+            sleep(seconds * (1 + random() / 10))
+    else:
+        while True:
+            uids = read_uids("bili", "live_uid_list", prefix)
+            if uids is None:
+                return
+            seconds = read_interval(
+                "bili_live_intervals_second", "bili", "live_intervals_second"
+            )
+            try:
+                query_live_status_batch(set(uids), output_manager)
+            except BaseException as e:
+                logger.error(f"出错【{e}】：{traceback.format_exc()}", prefix)
+            report_ready(Slot.LIVE, uids, BILI_NAME_DICT, prefix, Fore.CYAN)
+            sleep(seconds * (1 + random() / 10))
 
 
 def weibo_loop():
@@ -223,21 +287,45 @@ def weibo_loop():
     sched = Scheduler("weibo")
     web.scheduler_registry["weibo"] = sched
 
-    while True:
-        uids = read_uids("weibo", "uid_list", prefix)
-        if uids is None:
-            return
-        if config.get("weibo", "enable_cookie_check") == "true":
-            check_uid = config.get("weibo", "cookie_check_uid")
-            query_valid(check_uid, config.WeiboCookies)
-        sched.update_targets(uids)
-        for _ in range(len(uids)):
-            uid = sched.next_target()
-            if uid:
-                run_user(sched, uid, query_weibodynamic, prefix)
+    if CLIENT:
+        cursor = None
+        last_uids = None
+        while True:
+            uids = read_uids("weibo", "uid_list", prefix)
+            if uids is None:
+                return
+            if config.get("weibo", "enable_cookie_check") == "true":
+                check_uid = config.get("weibo", "cookie_check_uid")
+                query_valid(check_uid, config.WeiboCookies)
+            if set(uids) != last_uids:
+                cursor = None
+                last_uids = set(uids)
+            sched.update_targets(uids)
+            try:
+                cursor, weights = pull_weibo(uids, cursor, output_manager)
+                for uid, weight in weights.items():
+                    sched.update(uid, weight)
+            except BaseException as e:
+                logger.error(f"出错【{e}】：{traceback.format_exc()}", prefix)
+            report_ready(Slot.WEIBO, uids, WEIBO_NAME_DICT, prefix, Fore.LIGHTYELLOW_EX)
             seconds = read_interval("weibo_intervals_second", "weibo", "intervals_second")
             sleep(max(1, seconds) * (1 + random() / 10))
-        report_ready(Slot.WEIBO, uids, WEIBO_NAME_DICT, prefix, Fore.LIGHTYELLOW_EX)
+    else:
+        while True:
+            uids = read_uids("weibo", "uid_list", prefix)
+            if uids is None:
+                return
+            if config.get("weibo", "enable_cookie_check") == "true":
+                check_uid = config.get("weibo", "cookie_check_uid")
+                query_valid(check_uid, config.WeiboCookies)
+            sched.update_targets(uids)
+            for _ in range(len(uids)):
+                uid = sched.next_target()
+                if uid:
+                    run_user(sched, uid, query_weibodynamic, prefix)
+                seconds = read_interval("weibo_intervals_second", "weibo", "intervals_second")
+                sleep(max(1, seconds) * (1 + random() / 10))
+            report_ready(Slot.WEIBO, uids, WEIBO_NAME_DICT, prefix, Fore.LIGHTYELLOW_EX)
 
 
 def afd_loop():
@@ -249,22 +337,37 @@ def afd_loop():
     output_manager.inc_cnt()
     logger.info("开始检测爱发电", prefix, Fore.GREEN)
 
-    while True:
-        uids = read_uids("afd", "uid_list", prefix)
-        if uids is None:
-            return
-        for uid in set(uids):
-            if CLIENT:
-                seconds = read_interval("afd_intervals_second", "afd", "intervals_second")
-            else:
+    if CLIENT:
+        cursor = None
+        last_uids = None
+        while True:
+            uids = read_uids("afd", "uid_list", prefix)
+            if uids is None:
+                return
+            if set(uids) != last_uids:
+                cursor = None
+                last_uids = set(uids)
+            seconds = read_interval("afd_intervals_second", "afd", "intervals_second")
+            try:
+                cursor = pull_afd(uids, cursor, output_manager)
+            except BaseException as e:
+                logger.error(f"出错【{e}】：{traceback.format_exc()}", prefix)
+            report_ready(Slot.AFD, uids, AFD_NAME_DICT, prefix, Fore.LIGHTCYAN_EX)
+            sleep(max(1, seconds) * (1 + random() / 10))
+    else:
+        while True:
+            uids = read_uids("afd", "uid_list", prefix)
+            if uids is None:
+                return
+            for uid in set(uids):
                 # 一轮内的用户间停顿取配置值的一半
                 seconds = float(config.get("afd", "intervals_second")) / 2
-            try:
-                query_afddynamic(uid, None, output_manager, seconds)
-            except BaseException as e:
-                logger.error(f"【{uid}】出错【{e}】：{traceback.format_exc()}", prefix)
-            sleep(max(1, seconds) * (1 + random() / 10))
-        report_ready(Slot.AFD, uids, AFD_NAME_DICT, prefix, Fore.LIGHTCYAN_EX)
+                try:
+                    query_afddynamic(uid, None, output_manager, seconds)
+                except BaseException as e:
+                    logger.error(f"【{uid}】出错【{e}】：{traceback.format_exc()}", prefix)
+                sleep(max(1, seconds) * (1 + random() / 10))
+            report_ready(Slot.AFD, uids, AFD_NAME_DICT, prefix, Fore.LIGHTCYAN_EX)
 
 
 def run_server():

@@ -10,7 +10,8 @@ role = server
 server_url = http://127.0.0.1:5000
 # 与服务端 [server] token 一致
 token =
-# client 角色专用轮询间隔（秒），留空则沿用各平台自己的 intervals_second 配置
+# client 角色专用快照拉取间隔（秒），留空则沿用各平台自己的 intervals_second 配置
+# 客户端按游标增量批量拉取，不再按 uid 逐个轮询
 bili_dynamic_intervals_second =
 bili_live_intervals_second =
 weibo_intervals_second =

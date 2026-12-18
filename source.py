@@ -6,6 +6,7 @@
 """
 
 import json
+import secrets
 import threading
 import time
 from collections import deque
@@ -25,11 +26,14 @@ def _json_copy(obj):
 
 
 class SnapshotStore:
-    """按 (kind, key) 保存最新一份抓取快照。"""
+    """按 (kind, key) 保存最新一份抓取快照，并记录发布版本供增量拉取。"""
 
     def __init__(self):
         self._lock = threading.Lock()
         self._data = {}
+        self._rev = 0
+        # 进程标识用于识别服务端重启后的旧游标
+        self._epoch = secrets.token_hex(4)
 
     def publish(self, kind, key, payload):
         try:
@@ -38,12 +42,56 @@ class SnapshotStore:
             logger_module.logger.error(f"快照 {kind}/{key} 无法序列化: {e}", "【快照】")
             return
         with self._lock:
-            self._data[(kind, key)] = {"fetched_at": time.time(), "payload": payload}
+            self._rev += 1
+            self._data[(kind, key)] = {
+                "fetched_at": time.time(),
+                "payload": payload,
+                "rev": self._rev,
+            }
 
     def get(self, kind, key):
         with self._lock:
             item = self._data.get((kind, key))
         return None if item is None else dict(item)
+
+    def _parse_since(self, since):
+        """解析游标，格式为 epoch:rev；无效或跨进程的游标从头开始。"""
+        if not since:
+            return 0
+        epoch, sep, rev = str(since).partition(":")
+        if not sep or epoch != self._epoch:
+            return 0
+        try:
+            rev = int(rev)
+        except ValueError:
+            return 0
+        if rev < 0 or rev > self._rev:
+            return 0
+        return rev
+
+    def changes(self, kind, since=None, keys=None):
+        """返回指定 kind 中版本大于 since 的快照，可按 key 过滤。
+
+        游标推进到本次已返回快照的最大版本，未请求的 key 不推动游标；
+        新增 uid 时客户端会重置游标重新拉取，避免漏掉该 uid 的旧快照。
+        """
+        with self._lock:
+            since_rev = self._parse_since(since)
+            max_rev = since_rev
+            snapshots = {}
+            for (item_kind, key), item in self._data.items():
+                if item_kind != kind:
+                    continue
+                if keys is not None and key not in keys:
+                    continue
+                if item["rev"] > since_rev:
+                    snapshots[key] = {
+                        "fetched_at": item["fetched_at"],
+                        "payload": item["payload"],
+                    }
+                    max_rev = max(max_rev, item["rev"])
+            cursor = f"{self._epoch}:{max_rev}"
+        return {"snapshots": snapshots, "cursor": cursor}
 
 
 class IssueHub:
