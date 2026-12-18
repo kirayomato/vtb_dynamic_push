@@ -806,9 +806,9 @@ def process_live_status_batch(live_status_list, reporter):
                 )
             continue
 
-        icon_path = get_icon(headers, face, prefix, "bili", uname, "face")
+        icon_path = get_icon(get_headers(uid), face, prefix, "bili", uname, "face")
 
-        image = get_image(room_cover_url, headers, prefix, "bili", uname, "cover")
+        image = get_image(room_cover_url, get_headers(uid), prefix, "bili", uname, "cover")
 
         chk_diff = partial(
             check_diff,
