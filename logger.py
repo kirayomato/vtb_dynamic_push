@@ -98,6 +98,8 @@ class mylogger:
         self.error_count = deque(maxlen=10)  # 限制错误计数队列长度
         #: "一小时内累计大量报错"时的告警回调，未注册则不告警
         self.error_notifier = None
+        #: 日志旁路钩子列表，签名 handler(level, msg, prefix)
+        self.log_hooks = []
         os.makedirs(log_dir, exist_ok=True)
         self.log_level = logging.INFO
         self._setup_loggers()
@@ -110,6 +112,10 @@ class mylogger:
     def set_error_notifier(self, handler):
         """注册报错告警回调，签名同 notify(title, body)。"""
         self.error_notifier = handler
+
+    def add_log_hook(self, handler):
+        """注册日志旁路钩子，签名 handler(level, msg, prefix)。"""
+        self.log_hooks.append(handler)
 
     def _setup_loggers(self):
         """配置日志处理器"""
@@ -158,6 +164,8 @@ class mylogger:
 
     def _log_message(self, level, msg, prefix="", color=""):
         """通用日志记录方法"""
+        for hook in self.log_hooks:
+            hook(level, msg, prefix)
         prefix = process_prefix(prefix)
         if not msg.startswith("【"):  # 忽略以【开头的日志
             msg = " " + msg

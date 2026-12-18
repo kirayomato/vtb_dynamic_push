@@ -1,3 +1,16 @@
+[server]
+# 服务端对外接口的访问 token，客户端需携带同一个 token，留空则拒绝所有请求
+token =
+
+
+[client]
+# 运行角色：server 为现在的本地查询程序，client 从服务端拉取快照后本地处理
+role = server
+# 服务端地址，client 角色使用
+server_url = http://127.0.0.1:5000
+# 与服务端 [server] token 一致
+token =
+
 [scheduler]
 # 是否根据活跃度调整轮询间隔 true/false
 enable = true

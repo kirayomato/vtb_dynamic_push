@@ -11,18 +11,21 @@ from config import global_config as config
 from logger import logger, output_manager, Slot
 from push import notify
 from qq_bot import start_qq_push
-from query_afd import query_afddynamic, AFD_NAME_DICT, init_state as init_afd_state
+from query_afd import AFD_NAME_DICT, init_state as init_afd_state
 from query_bili import (
-    query_bilidynamic,
-    query_live_status_batch,
     USER_NAME_DICT as BILI_NAME_DICT,
     init_state as init_bili_state,
 )
 from query_weibo import (
-    query_weibodynamic,
     query_valid,
     USER_NAME_DICT as WEIBO_NAME_DICT,
     init_state as init_weibo_state,
+)
+from server_query import (
+    query_bilidynamic,
+    query_live_status_batch,
+    query_weibodynamic,
+    query_afddynamic,
 )
 from scheduler import Scheduler
 from web import app

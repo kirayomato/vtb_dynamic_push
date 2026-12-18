@@ -487,6 +487,11 @@ async def set_static_weight(payload: dict = Body(...)):
         return {"error": f"保存失败: {e}"}
 
 
+from remote_api import router as remote_router
+
+app.include_router(remote_router)
+
+
 if __name__ == "__main__":
     import uvicorn
 

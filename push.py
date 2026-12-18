@@ -20,6 +20,15 @@ class PushException(Exception):
 
 prefix = "【消息推送】"
 
+#: 通知旁路钩子，签名与 notify 一致，用于把通知转发到其他出口
+_notify_hook = None
+
+
+def set_notify_hook(handler):
+    """注册通知旁路钩子。"""
+    global _notify_hook
+    _notify_hook = handler
+
 
 def requests_get(url, module_name="未指定", params=None, use_proxy=False):
     try:
@@ -431,6 +440,18 @@ def notify(
     source=None,
     **kwargs,
 ):
+    if _notify_hook is not None:
+        _notify_hook(
+            title,
+            body,
+            on_click=on_click,
+            duration=duration,
+            scenario=scenario,
+            pic_url=pic_url,
+            uid=uid,
+            source=source,
+            **kwargs,
+        )
     if body:
         body = str(body)
         body = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", body)
