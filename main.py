@@ -118,6 +118,15 @@ def enabled(section, key):
     return value == "true"
 
 
+def read_interval(client_key, section, key):
+    """轮询间隔：客户端优先取 [client] 下的专用配置，留空时沿用平台配置。"""
+    if CLIENT:
+        value = (config.get("client", client_key, "") or "").strip()
+        if value:
+            return float(value)
+    return float(config.get(section, key))
+
+
 def report_ready(slot, uids, names, prefix, color):
     """首轮抓取完成后上报控制台就绪，并打印一次监控列表。
 
@@ -172,7 +181,9 @@ def bili_dynamic_loop():
             uid = sched.next_target()
             if uid:
                 run_user(sched, uid, query_bilidynamic, prefix)
-            seconds = float(config.get("bili", "dynamic_intervals_second"))
+            seconds = read_interval(
+                "bili_dynamic_intervals_second", "bili", "dynamic_intervals_second"
+            )
             sleep(max(1, seconds) * (1 + random() / 10))
         report_ready(Slot.BILI, uids, BILI_NAME_DICT, prefix, Fore.LIGHTBLUE_EX)
 
@@ -190,7 +201,9 @@ def bili_live_loop():
         uids = read_uids("bili", "live_uid_list", prefix)
         if uids is None:
             return
-        seconds = int(config.get("bili", "live_intervals_second"))
+        seconds = read_interval(
+            "bili_live_intervals_second", "bili", "live_intervals_second"
+        )
         try:
             query_live_status_batch(set(uids), output_manager)
         except BaseException as e:
@@ -237,7 +250,7 @@ def weibo_loop():
             uid = sched.next_target()
             if uid:
                 run_user(sched, uid, query_weibodynamic, prefix)
-            seconds = float(config.get("weibo", "intervals_second"))
+            seconds = read_interval("weibo_intervals_second", "weibo", "intervals_second")
             sleep(max(1, seconds) * (1 + random() / 10))
         report_ready(Slot.WEIBO, uids, WEIBO_NAME_DICT, prefix, Fore.LIGHTYELLOW_EX)
 
@@ -256,8 +269,11 @@ def afd_loop():
         if uids is None:
             return
         for uid in set(uids):
-            # 一轮内的用户间停顿取配置值的一半
-            seconds = float(config.get("afd", "intervals_second")) / 2
+            if CLIENT:
+                seconds = read_interval("afd_intervals_second", "afd", "intervals_second")
+            else:
+                # 一轮内的用户间停顿取配置值的一半
+                seconds = float(config.get("afd", "intervals_second")) / 2
             try:
                 query_afddynamic(uid, None, output_manager, seconds)
             except BaseException as e:

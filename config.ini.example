@@ -10,6 +10,11 @@ role = server
 server_url = http://127.0.0.1:5000
 # 与服务端 [server] token 一致
 token =
+# client 角色专用轮询间隔（秒），留空则沿用各平台自己的 intervals_second 配置
+bili_dynamic_intervals_second =
+bili_live_intervals_second =
+weibo_intervals_second =
+afd_intervals_second =
 
 [scheduler]
 # 是否根据活跃度调整轮询间隔 true/false

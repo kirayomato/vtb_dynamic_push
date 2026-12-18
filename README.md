@@ -178,7 +178,7 @@ web界面顶部提供「SQL 浏览器」，可直接查看 `data/state.db` 中�
 
 - 服务端：`config.ini` 中设置 `[server] token = 任意随机串`（留空则启动时自动生成、写回配置文件并在日志中打印），照常启动 `python main.py`。服务端执行完整管线（落库、下图、通知），同时通过 `/api/snapshot/*` 暴露每个用户最近一次抓取快照，通过 `/api/issues` 暴露抓取阶段的告警日志与通知。所有接口都要求请求头 `X-Token` 与服务端 token 一致，token 留空时拒绝全部请求。
 - 客户端：在另一台机器或另一个目录放一份 `config.ini`，设置 `[client] role = client`、`server_url = http://服务端地址:5000`、`token = 与服务端一致`。客户端同样启动 `python main.py`，但不再查询各平台，而是从服务端拉取快照后执行与本地运行相同的处理管线（state.db、图片、日志、通知、web 面板都保留在自己的目录）。
-- 客户端的平台开关与 uid 列表优先用本地配置，留空时沿用服务端下发的目标配置（`/api/targets`），因此客户端可以在服务端开启的前提下自行关闭某个平台。本地配置仍需保留扫描间隔、特别关注列表、通知与图片相关配置；Cookie 可留空。
+- 客户端的平台开关与 uid 列表优先用本地配置，留空时沿用服务端下发的目标配置（`/api/targets`），因此客户端可以在服务端开启的前提下自行关闭某个平台。轮询间隔也优先取 `[client]` 下的 `bili_dynamic_intervals_second` / `bili_live_intervals_second` / `weibo_intervals_second` / `afd_intervals_second`，留空时沿用对应平台的 `intervals_second`。本地配置仍需保留特别关注列表、通知与图片相关配置；Cookie 可留空。
 - 服务端重启后快照清空，客户端会短暂跳过若干轮，等服务端重新抓到数据后自动恢复。
 ## 声明
 
