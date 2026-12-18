@@ -116,7 +116,9 @@ def get_realid(uid):
         return None
 
 
-def query_afddynamic(uid, cookie, reporter, intervals_second):
+def fetch_afd_posts(uid, cookie, reporter):
+    """抓取爱发电动态列表，返回渲染所需字段的字典；失败返回 None。"""
+    prefix = "【查询爱发电】"
     def sleep(t):
         reporter.set_status(
             Slot.AFD,
@@ -128,6 +130,57 @@ def query_afddynamic(uid, cookie, reporter, intervals_second):
         )
         time.sleep(t)
 
+    real_uid = get_realid(uid)
+    if real_uid is None:
+        sleep(60)
+        return None
+
+    query_url = f"https://afdian.com/api/post/get-list?user_id={real_uid}&type=old&publish_sn=&per_page=10&group_id=&all=1&is_public=&plan_id=&title=&name="
+    headers = get_headers(uid)
+    result = _api_get(query_url, headers, cookie, uid, prefix, sleep)
+    if result is None:
+        return None
+    if result["ec"] != 200:
+        logger.error(
+            f'【{uid}】请求返回数据code错误:{result["ec"]}, msg:{result["em"]}, url: {query_url} ,休眠五分钟\ndata:{result}',
+            prefix,
+        )
+        sleep(300)
+        return None
+    try:
+        cards = [i for i in result["data"]["list"]]
+        if len(cards) == 0:
+            if DYNAMIC_DICT.get(uid) is None:
+                logger.debug(f"【{uid}】爱发电列表为空", prefix)
+            return None
+        mblog = cards[0]
+        user = mblog["user"]
+        uname = user["name"]
+        face = user["avatar"]
+        sign = user["creator"]["doing"]
+        home_url = f"https://afdian.com/a/{user['url_slug']}"
+    except KeyError:
+        logger.error(
+            f"【{uid}】返回数据不完整, url: {query_url} ,休眠一分钟\ndata:{result}",
+            prefix,
+        )
+        sleep(60)
+        return None
+    return {
+        "cards": cards,
+        "uname": uname,
+        "face": face,
+        "sign": sign,
+        "home_url": home_url,
+    }
+
+
+def process_afd_posts(uid, payload, reporter):
+    """处理爱发电动态：初始化、比对、落库、下图、通知。
+
+    返回 True 表示本轮可以继续处理计划，False 表示本轮刚完成初始化、跳过计划。
+    """
+    prefix = "【查询爱发电】"
     def get_pic(card):
         if pic_url := card.get("pics"):
             return pic_url
@@ -142,42 +195,12 @@ def query_afddynamic(uid, cookie, reporter, intervals_second):
         dynamic_time = mblog["publish_time"]
         return content, pic_url, action, dynamic_time
 
-    real_uid = get_realid(uid)
-    if real_uid is None:
-        sleep(60)
-        return
-
-    query_url = f"https://afdian.com/api/post/get-list?user_id={real_uid}&type=old&publish_sn=&per_page=10&group_id=&all=1&is_public=&plan_id=&title=&name="
+    cards = payload["cards"]
+    uname = payload["uname"]
+    face = payload["face"]
+    sign = payload["sign"]
+    home_url = payload["home_url"]
     headers = get_headers(uid)
-    result = _api_get(query_url, headers, cookie, uid, prefix, sleep)
-    if result is None:
-        return
-    if result["ec"] != 200:
-        logger.error(
-            f'【{uid}】请求返回数据code错误:{result["ec"]}, msg:{result["em"]}, url: {query_url} ,休眠五分钟\ndata:{result}',
-            prefix,
-        )
-        sleep(300)
-        return
-    try:
-        cards = [i for i in result["data"]["list"]]
-        if len(cards) == 0:
-            if DYNAMIC_DICT.get(uid) is None:
-                logger.debug(f"【{uid}】爱发电列表为空", prefix)
-            return
-        mblog = cards[0]
-        user = mblog["user"]
-        uname = user["name"]
-        face = user["avatar"]
-        sign = user["creator"]["doing"]
-        home_url = f"https://afdian.com/a/{user['url_slug']}"
-    except KeyError:
-        logger.error(
-            f"【{uid}】返回数据不完整, url: {query_url} ,休眠一分钟\ndata:{result}",
-            prefix,
-        )
-        sleep(60)
-        return
     reporter.set_status(
         Slot.AFD,
         datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -208,7 +231,7 @@ def query_afddynamic(uid, cookie, reporter, intervals_second):
         logger.debug(
             f"【{uname}】爱发电初始化 {DYNAMIC_DICT[uid]}", prefix, Fore.LIGHTCYAN_EX
         )
-        return
+        return False
 
     icon_path = get_icon(headers, face, prefix, "afdian", uname, "face")
     chk_diff = partial(
@@ -285,43 +308,83 @@ def query_afddynamic(uid, cookie, reporter, intervals_second):
     for _id in del_list:
         del DYNAMIC_DICT[uid][_id]
         dyn_del("afd", uid, _id)
+    return True
+
+
+def query_afddynamic(uid, cookie, reporter, intervals_second):
+    """抓取并处理爱发电动态与计划。"""
+    payload = fetch_afd_posts(uid, cookie, reporter)
+    if payload is None:
+        return
+    if not process_afd_posts(uid, payload, reporter):
+        return
+    # 一轮内的用户间停顿取配置值的一半
     time.sleep(max(1, intervals_second) * (1 + random() / 10))
-    query_afdplan(sleep, headers, cookie, uid, uname, real_uid, home_url, icon_path)
+    cards = fetch_afd_plans(uid, cookie, reporter)
+    if cards is None:
+        return
+    process_afd_plans(uid, cards, payload, reporter)
 
 
-def query_afdplan(sleep, headers, cookie, uid, uname, real_uid, home_url, icon_path):
-    def get_plan_content(mblog):
-        action = "爱发电计划更新"
-        pic_url = mblog["pic"]
-        content = f'【{mblog["name"]}】:{mblog["desc"]}'
-        dynamic_time = mblog["update_time"]
-        return content, pic_url, action, dynamic_time
+def fetch_afd_plans(uid, cookie, reporter):
+    """抓取爱发电计划列表（含 sale_list）；失败或无内容返回 None。"""
+    prefix = "【查询爱发电】"
+    def sleep(t):
+        reporter.set_status(
+            Slot.AFD,
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            + " - "
+            + Fore.LIGHTCYAN_EX
+            + "休眠中"
+            + Style.RESET_ALL,
+        )
+        time.sleep(t)
 
+    real_uid = get_realid(uid)
+    if real_uid is None:
+        return None
+    headers = get_headers(uid)
     query_url = f"https://afdian.com/api/creator/get-plans?user_id={real_uid}&album_id=&unlock_plan_ids=&diy=&affiliate_code="
     result = _api_get(query_url, headers, cookie, uid, prefix, sleep)
     if result is None:
-        return
+        return None
     if result["ec"] != 200:
         logger.error(
             f'【{uid}】请求返回数据code错误:{result["ec"]}, msg:{result["em"]}, url: {query_url} ,休眠五分钟\ndata:{result}',
             prefix,
         )
         sleep(300)
-        return
+        return None
     try:
         cards = [i for i in result["data"]["list"] + result["data"]["sale_list"]]
         if len(cards) == 0:
             if DYNAMIC_DICT.get(uid) is None:
                 logger.debug(f"【{uid}】爱发电列表为空", prefix)
-            return
+            return None
     except KeyError:
         logger.error(
             f"【{uid}】返回数据不完整, url: {query_url} ,休眠一分钟\ndata:{result}",
             prefix,
         )
         sleep(60)
-        return
+        return None
+    return cards
 
+
+def process_afd_plans(uid, cards, payload, reporter):
+    """处理爱发电计划：初始化、比对、落库、下图、通知。"""
+    prefix = "【查询爱发电】"
+    def get_plan_content(mblog):
+        action = "爱发电计划更新"
+        pic_url = mblog["pic"]
+        content = f'【{mblog["name"]}】:{mblog["desc"]}'
+        dynamic_time = mblog["update_time"]
+        return content, pic_url, action, dynamic_time
+    uname = payload["uname"]
+    face = payload["face"]
+    home_url = payload["home_url"]
+    headers = get_headers(uid)
+    icon_path = get_icon(headers, face, prefix, "afdian", uname, "face")
     if PLAN_DICT.get(uid) is None:
         PLAN_DICT[uid] = {}
         for mblog in cards:

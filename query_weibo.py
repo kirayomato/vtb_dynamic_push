@@ -177,7 +177,13 @@ def query_valid(uid, cookie):
         return True
 
 
-def query_weibodynamic(uid, reporter) -> bool:
+def fetch_weibo_dynamic(uid, reporter):
+    """抓取一条微博原始 cards 及其解析所需字段。
+
+    失败（Cookie 失效、风控、结构异常、退避）返回 None；成功返回字典，其中
+    cards 为空表示无内容（初始化/空主页由 process 决定怎么处理）。
+    """
+    prefix = "【查询微博状态】"
     cookie = config.WeiboCookies
     if _cookie_guard.suspended(cookie, prefix):
         reporter.set_status(
@@ -188,11 +194,8 @@ def query_weibodynamic(uid, reporter) -> bool:
             + "Cookie失效, 等待更新后恢复"
             + Style.RESET_ALL,
         )
-        return False
+        return None
     cookies_check = config.get("weibo", "enable_cookie_check")
-    special = set((config.get("weibo", "special_list") or "").split(","))
-    # 视频体积远大于图片，留个总开关；缺省开启，缺配置时静默走默认值
-    save_video = config.get("weibo", "save_video", "true").lower() != "false"
 
     def sleep(t):
         reporter.set_status(
@@ -205,38 +208,8 @@ def query_weibodynamic(uid, reporter) -> bool:
         )
         time.sleep(t)
 
-    def get_pic(card):
-        pic_url = card.get("pics")
-        if pic_url:
-            return [i["large"]["url"] for i in pic_url]
-        elif "page_info" in card:
-            return card["page_info"]["page_pic"]["url"]
-        return None
-
-    def get_content(mblog):
-        action = "微博更新"
-        pic_url = get_pic(mblog)
-        if mblog.get("raw_text"):
-            content = mblog["raw_text"]
-        else:
-            content = re.sub(r"<[^>]+>", "", mblog["text"])
-
-        if "retweeted_status" in mblog:
-            action = "转发微博"
-            if mblog["retweeted_status"].get("user"):
-                origin_user = mblog["retweeted_status"]["user"]["screen_name"]
-                content += f"\n\n转发**{origin_user}**的微博：\n> "
-            else:
-                content += "\n\n转发微博：\n> "
-            if not pic_url:
-                pic_url = get_pic(mblog["retweeted_status"])
-            content += format_re(
-                re.sub(r"<[^>]+>", "", mblog["retweeted_status"]["text"])
-            )
-        return content, pic_url, action
-
     if uid is None:
-        return False
+        return None
     query_url = f"https://m.weibo.cn/api/container/getIndex?type=uid&value={uid}&containerid=107603{uid}&count=25"
     headers = get_headers(uid)
     resp = fetch_json(query_url, headers, cookie)
@@ -272,7 +245,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                 prefix,
             )
             sleep(60)
-        return False
+        return None
     result = resp.data
     if result["ok"] not in (0, 1):
         if result["ok"] == -100:
@@ -285,7 +258,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                     source="utils",
                 )
                 if _cookie_guard.count_failure(cookie, prefix):
-                    return False
+                    return None
             else:
                 logger.error(
                     f'触发风控，请完成验证码校验, 休眠五分钟\n{result["url"]} , url: {query_url} \ndata:{result}',
@@ -303,7 +276,7 @@ def query_weibodynamic(uid, reporter) -> bool:
                 prefix,
             )
         sleep(300)
-        return False
+        return None
     try:
         cards = [
             i
@@ -326,7 +299,15 @@ def query_weibodynamic(uid, reporter) -> bool:
             else:
                 logger.debug(f"【{uid}】微博列表为空", prefix)
                 DYNAMIC_DICT[uid] = {}
-            return 1
+            return {
+                "cards": [],
+                "total": None,
+                "uname": None,
+                "face": None,
+                "sign": None,
+                "home_url": None,
+                "cookie_valid": cookies_valid,
+            }
         card = cards[0]
         mblog = card["mblog"]
         user = mblog["user"]
@@ -342,8 +323,67 @@ def query_weibodynamic(uid, reporter) -> bool:
             prefix,
         )
         sleep(60)
-        return False
+        return None
     _cookie_guard.reset()
+    return {
+        "cards": cards,
+        "total": total,
+        "uname": uname,
+        "face": face,
+        "sign": sign,
+        "home_url": home_url,
+        "cookie_valid": cookies_valid,
+    }
+
+
+def process_weibo_dynamic(uid, payload, reporter):
+    """处理一轮微博数据：初始化、比对、落库、下图、存视频、通知。返回权重。"""
+    prefix = "【查询微博状态】"
+    special = set((config.get("weibo", "special_list") or "").split(","))
+    save_video = config.get("weibo", "save_video", "true").lower() != "false"
+
+    def get_pic(card):
+        pic_url = card.get("pics")
+        if pic_url:
+            return [i["large"]["url"] for i in pic_url]
+        elif "page_info" in card:
+            return card["page_info"]["page_pic"]["url"]
+        return None
+
+    def get_content(mblog):
+        action = "微博更新"
+        pic_url = get_pic(mblog)
+        if mblog.get("raw_text"):
+            content = mblog["raw_text"]
+        else:
+            content = re.sub(r"<[^>]+>", "", mblog["text"])
+
+        if "retweeted_status" in mblog:
+            action = "转发微博"
+            if mblog["retweeted_status"].get("user"):
+                origin_user = mblog["retweeted_status"]["user"]["screen_name"]
+                content += f"\n\n转发**{origin_user}**的微博：\n> "
+            else:
+                content += "\n\n转发微博：\n> "
+            if not pic_url:
+                pic_url = get_pic(mblog["retweeted_status"])
+            content += format_re(
+                re.sub(r"<[^>]+>", "", mblog["retweeted_status"]["text"])
+            )
+        return content, pic_url, action
+
+    cards = payload["cards"]
+    total = payload["total"]
+    if not cards:
+        if not DYNAMIC_DICT.get(uid):
+            DYNAMIC_DICT[uid] = {}
+        return 1
+    uname = payload["uname"]
+    face = payload["face"]
+    sign = payload["sign"]
+    home_url = payload["home_url"]
+    cookies_valid = payload["cookie_valid"]
+    headers = get_headers(uid)
     reporter.set_status(
         Slot.WEIBO,
         datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -589,6 +629,16 @@ def query_weibodynamic(uid, reporter) -> bool:
         source="query_weibodynamic",
     )
     return get_active(DYNAMIC_DICT, uid)
+
+
+def query_weibodynamic(uid, reporter) -> bool:
+    """抓取并处理单个用户的微博，返回本地权重。"""
+    if uid is None:
+        return False
+    payload = fetch_weibo_dynamic(uid, reporter)
+    if payload is None:
+        return False
+    return process_weibo_dynamic(uid, payload, reporter)
 
 
 def get_headers(uid):

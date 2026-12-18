@@ -134,7 +134,13 @@ def _refresh_wbi(cookie, prefix, sleep):
     return False
 
 
-def query_bilidynamic(uid, reporter) -> bool:
+def fetch_bili_dynamic(uid, reporter):
+    """抓取 B 站动态原始 items。
+
+    失败（错误码、风控、Cookie 失效、退避、结构异常）返回 None；成功返回 items
+    列表，空列表也算成功。此处只负责取数，解析、落库、通知都在 process 里。
+    """
+    global cookies_failed_count
     prefix = "【查询B站动态】"
     cookie = config.BiliCookies
     if _cookie_guard.suspended(cookie, prefix):
@@ -146,8 +152,7 @@ def query_bilidynamic(uid, reporter) -> bool:
             + "Cookie失效, 等待更新后恢复"
             + Style.RESET_ALL,
         )
-        return False
-    special = set((config.get("bili", "special_list") or "").split(","))
+        return None
 
     def sleep(t):
         reporter.set_status(
@@ -159,6 +164,131 @@ def query_bilidynamic(uid, reporter) -> bool:
             + Style.RESET_ALL,
         )
         time.sleep(t)
+
+    if uid is None:
+        return None
+    uid = str(uid)
+
+    # 获取WBI签名key（使用缓存）
+    try:
+        wbi_key = WBIKey.get(general_headers, cookie)
+    except CookieExpired:
+        # wbi 已记录并推送该故障，这里只退避，避免同一次失败打两条日志
+        if not _cookie_guard.count_failure(cookie, prefix):
+            sleep(300)
+        return None
+    except Exception as e:
+        logger.error(f"获取WBI签名key失败：{repr(e)}", prefix)
+        sleep(300)
+        return None
+
+    # 构建请求参数
+    ts = int(time.time())
+    params = [
+        ("host_mid", uid),
+        ("offset", ""),
+        ("timezone_offset", "-480"),
+        ("platform", "web"),
+        (
+            "features",
+            "itemOpusStyle,ClistOnlyfans,CopusBigCover,ConlyfansVote,CforwardListHidden,CdecorationCard,CcommentsNewVersion,ConlyfansAssetsV2,CugcDelete,ConlyfansQaCard,CavatarAutoTheme,CsunflowerStyle,CcardsEnhance,Ceva3CardOpus,Ceva3CardVideo,Ceva3CardComment,Ceva3CardUser",
+        ),
+        ("web_location", "0.0"),
+        ("x-bili-device-req-json", '{"platform":"web","device":"pc","spmid":"0.0"}'),
+    ]
+
+    # 生成签名
+    query_string = build_query(wbi_key, ts, params)
+    query_url = (
+        f"https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?{query_string}"
+    )
+
+    headers = get_headers(uid)
+    resp = fetch_json(query_url, headers, cookie)
+    if not resp.ok:
+        if resp.kind == NETWORK:
+            logger.warning(
+                f"网络错误, error:{resp.error}, 休眠一分钟, url: {query_url} ", prefix
+            )
+            sleep(60)
+        elif resp.kind == STATUS:
+            error_text = f"status:{resp.status}, {resp.reason} url: {query_url}"
+            if resp.status == 429:
+                logger.warning(f"触发风控, 休眠一分钟, {error_text}", prefix)
+                sleep(60)
+            elif resp.status == 412:
+                logger.error(f"触发风控, 休眠十分钟, {error_text}", prefix)
+                sleep(600)
+            else:
+                logger.warning(f"请求错误, 休眠一分钟, {error_text}", prefix)
+                sleep(60)
+        else:
+            logger.error(
+                f"【{uid}】解析content出错:{resp.error}, 休眠三分钟, url: {query_url} \ncontent:{resp.content}",
+                prefix,
+            )
+            sleep(180)
+        return None
+    result = resp.data
+    if result["code"] != 0:
+        if result["code"] == -101:
+            logger.warning('B站Cookie无效, result["code"]: -101', prefix)
+            notify(
+                "B站Cookie无效",
+                'result["code"]: -101',
+                on_click="https://www.bilibili.com/",
+                source="utils",
+            )
+            if _cookie_guard.count_failure(cookie, prefix):
+                return None
+        elif result["code"] == -352:
+            # WBI签名失效，刷新key后重试
+            logger.warning("WBI签名失效，正在刷新key", prefix)
+            _refresh_wbi(cookie, prefix, sleep)
+            return None
+        else:
+            logger.error(
+                f'【{uid}】请求返回数据code错误:{result["code"]}, 休眠五分钟, msg:{result["message"]}, url: {query_url} \ndata:{result}',
+                prefix,
+            )
+        sleep(300)
+        return None
+    _cookie_guard.reset()
+    try:
+        items = result["data"]["items"]
+        if len(items) == 0:
+            if DYNAMIC_DICT.get(uid):
+                # 已初始化却返回空列表，疑似签名失效，刷新 key 后重试
+                _refresh_wbi(cookie, prefix, sleep)
+                return None
+            logger.debug(f"【{uid}】动态列表为空, url: {query_url}", prefix)
+            return []
+        items[0].get("modules", {})
+    except (KeyError, TypeError):
+        logger.error(
+            f"【{uid}】返回数据不完整, 休眠五分钟, url: {query_url} \ndata:{result}",
+            prefix,
+        )
+        cookies_failed_count += 1
+        if cookies_failed_count % 3 == 0:
+            uname = USER_NAME_DICT.get(uid, uid)
+            logger.warning(f"B站Cookie无效, 获取{uname}信息不全", prefix)
+            notify(
+                "B站Cookie无效",
+                f"获取{uname}信息不全",
+                on_click="https://www.bilibili.com/",
+                source="utils",
+            )
+        sleep(300)
+        return None
+    cookies_failed_count = 0
+    return items
+
+
+def process_bili_dynamic(uid, items, reporter):
+    """处理一轮 B 站动态数据：初始化、比对、落库、下图、通知。返回权重。"""
+    prefix = "【查询B站动态】"
+    special = set((config.get("bili", "special_list") or "").split(","))
 
     def deal_major(major):
         content = ""
@@ -262,134 +392,20 @@ def query_bilidynamic(uid, reporter) -> bool:
                 logger.error(f"无法获取动态内容: {item}", prefix)
         return content, pic_url, action
 
-    if uid is None:
-        return False
-    uid = str(uid)
-
-    # 获取WBI签名key（使用缓存）
-    try:
-        wbi_key = WBIKey.get(general_headers, cookie)
-    except CookieExpired:
-        # wbi 已记录并推送该故障，这里只退避，避免同一次失败打两条日志
-        if not _cookie_guard.count_failure(cookie, prefix):
-            sleep(300)
-        return False
-    except Exception as e:
-        logger.error(f"获取WBI签名key失败：{repr(e)}", prefix)
-        sleep(300)
-        return False
-
-    # 构建请求参数
-    ts = int(time.time())
-    params = [
-        ("host_mid", uid),
-        ("offset", ""),
-        ("timezone_offset", "-480"),
-        ("platform", "web"),
-        (
-            "features",
-            "itemOpusStyle,ClistOnlyfans,CopusBigCover,ConlyfansVote,CforwardListHidden,CdecorationCard,CcommentsNewVersion,ConlyfansAssetsV2,CugcDelete,ConlyfansQaCard,CavatarAutoTheme,CsunflowerStyle,CcardsEnhance,Ceva3CardOpus,Ceva3CardVideo,Ceva3CardComment,Ceva3CardUser",
-        ),
-        ("web_location", "0.0"),
-        ("x-bili-device-req-json", '{"platform":"web","device":"pc","spmid":"0.0"}'),
-    ]
-
-    # 生成签名
-    query_string = build_query(wbi_key, ts, params)
-    query_url = (
-        f"https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?{query_string}"
-    )
-
+    if not items:
+        if not DYNAMIC_DICT.get(uid):
+            logger.debug(f"【{uid}】动态列表为空", prefix)
+            DYNAMIC_DICT[uid] = {}
+        return 1
+    first_item = items[0]
+    modules = first_item.get("modules", {})
+    module_author = modules.get("module_author", {})
+    # 用 or 而非 .get 默认值：接口偶尔返回空串，直接取会把共用昵称/头像清空
+    uname = module_author.get("name") or USER_NAME_DICT.get(uid, uid)
+    face = module_author.get("face") or USER_FACE_DICT.get(uid, "")
+    sign = module_author.get("sign", "")
+    home_url = f"https://space.bilibili.com/{uid}"
     headers = get_headers(uid)
-    resp = fetch_json(query_url, headers, cookie)
-    if not resp.ok:
-        if resp.kind == NETWORK:
-            logger.warning(
-                f"网络错误, error:{resp.error}, 休眠一分钟, url: {query_url} ", prefix
-            )
-            sleep(60)
-        elif resp.kind == STATUS:
-            error_text = f"status:{resp.status}, {resp.reason} url: {query_url}"
-            if resp.status == 429:
-                logger.warning(f"触发风控, 休眠一分钟, {error_text}", prefix)
-                sleep(60)
-            elif resp.status == 412:
-                logger.error(f"触发风控, 休眠十分钟, {error_text}", prefix)
-                sleep(600)
-            else:
-                logger.warning(f"请求错误, 休眠一分钟, {error_text}", prefix)
-                sleep(60)
-        else:
-            logger.error(
-                f"【{uid}】解析content出错:{resp.error}, 休眠三分钟, url: {query_url} \ncontent:{resp.content}",
-                prefix,
-            )
-            sleep(180)
-        return False
-    result = resp.data
-    if result["code"] != 0:
-        if result["code"] == -101:
-            logger.warning('B站Cookie无效, result["code"]: -101', prefix)
-            notify(
-                "B站Cookie无效",
-                'result["code"]: -101',
-                on_click="https://www.bilibili.com/",
-                source="utils",
-            )
-            if _cookie_guard.count_failure(cookie, prefix):
-                return False
-        elif result["code"] == -352:
-            # WBI签名失效，刷新key后重试
-            logger.warning("WBI签名失效，正在刷新key", prefix)
-            return _refresh_wbi(cookie, prefix, sleep)
-        else:
-            logger.error(
-                f'【{uid}】请求返回数据code错误:{result["code"]}, 休眠五分钟, msg:{result["message"]}, url: {query_url} \ndata:{result}',
-                prefix,
-            )
-        sleep(300)
-        return False
-    _cookie_guard.reset()
-    try:
-        items = result["data"]["items"]
-        if len(items) == 0:
-            if DYNAMIC_DICT.get(uid):
-                # 已初始化却返回空列表，疑似签名失效，刷新 key 后重试
-                return _refresh_wbi(cookie, prefix, sleep)
-            else:
-                logger.debug(f"【{uid}】动态列表为空, url: {query_url}", prefix)
-                DYNAMIC_DICT[uid] = {}
-            return 1
-
-        # 获取用户信息（从第一个动态获取）
-        first_item = items[0]
-        modules = first_item.get("modules", {})
-        module_author = modules.get("module_author", {})
-        # 用 or 而非 .get 默认值：接口偶尔返回空串，直接取会把共用昵称/头像清空
-        uname = module_author.get("name") or USER_NAME_DICT.get(uid, uid)
-        face = module_author.get("face") or USER_FACE_DICT.get(uid, "")
-        sign = module_author.get("sign", "")
-        home_url = f"https://space.bilibili.com/{uid}"
-        # 抓取成功即清零，保证 except 里的计数只统计连续失败
-        global cookies_failed_count
-        cookies_failed_count = 0
-    except (KeyError, TypeError):
-        logger.error(
-            f"【{uid}】返回数据不完整, 休眠五分钟, url: {query_url} \ndata:{result}",
-            prefix,
-        )
-        cookies_failed_count += 1
-        if cookies_failed_count % 3 == 0:
-            uname = USER_NAME_DICT.get(uid, uid)
-            logger.warning(f"B站Cookie无效, 获取{uname}信息不全", prefix)
-            notify(
-                "B站Cookie无效",
-                f"获取{uname}信息不全",
-                on_click="https://www.bilibili.com/",
-                source="utils",
-            )
-        sleep(300)
-        return False
     reporter.set_status(
         Slot.BILI,
         datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -610,6 +626,17 @@ def query_bilidynamic(uid, reporter) -> bool:
     return get_active(DYNAMIC_DICT, uid)
 
 
+def query_bilidynamic(uid, reporter) -> bool:
+    """抓取并处理单个用户的 B 站动态，返回本地权重。"""
+    if uid is None:
+        return False
+    uid = str(uid)
+    items = fetch_bili_dynamic(uid, reporter)
+    if items is None:
+        return False
+    return process_bili_dynamic(uid, items, reporter)
+
+
 # 此方法已废弃
 # def query_live_status(uid=None):
 #     if uid is None:
@@ -652,10 +679,10 @@ def query_bilidynamic(uid, reporter) -> bool:
 #                         name, room_id, room_title, room_cover_url)
 
 
-def query_live_status_batch(uid_list, reporter):
+def fetch_live_status_batch(uid_list, reporter):
+    """批量抓取 B 站直播状态，返回 {uid: item_info}；失败返回 None。"""
     prefix = "【查询B站直播】"
     cookie = config.BiliCookies
-    special = set((config.get("bili", "special_list") or "").split(","))
 
     def sleep(t):
         reporter.set_status(
@@ -700,130 +727,158 @@ def query_live_status_batch(uid_list, reporter):
             prefix,
         )
         sleep(300)
-    else:
-        live_status_list = result["data"]
-        if not hasattr(live_status_list, "items"):
-            logger.warning(
-                f"返回数据不完整, 休眠一分钟, url: {query_url} \ndata:{result}", prefix
+        return None
+    live_status_list = result["data"]
+    if not hasattr(live_status_list, "items"):
+        logger.warning(
+            f"返回数据不完整, 休眠一分钟, url: {query_url} \ndata:{result}", prefix
+        )
+        sleep(60)
+        return None
+    return live_status_list
+
+
+def process_live_status_batch(live_status_list, reporter):
+    """处理一批 B 站直播状态：比对、落库、下图、通知。"""
+    prefix = "【查询B站直播】"
+    special = set((config.get("bili", "special_list") or "").split(","))
+
+    def sleep(t):
+        reporter.set_status(
+            Slot.LIVE,
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            + " - "
+            + Fore.LIGHTBLUE_EX
+            + "休眠中"
+            + Style.RESET_ALL,
+        )
+        time.sleep(t)
+
+    for uid, item_info in live_status_list.items():
+        try:
+            uname = item_info["uname"] or USER_NAME_DICT.get(uid, uid)
+            area = item_info["area_v2_name"]
+            face = item_info["face"]
+            live_status = item_info["live_status"]
+            room_id = item_info["room_id"]
+            room_title = item_info["title"]
+            room_cover_url = item_info["cover_from_user"] or ROOM_COVER_DICT.get(
+                uid, ""
+            )
+            keyframe = item_info["keyframe"]
+        except (KeyError, TypeError):
+            logger.error(
+                f"【{uid}】返回数据不完整, 休眠一分钟, data:{item_info}",
+                prefix,
             )
             sleep(60)
             return
-        for uid, item_info in live_status_list.items():
-            try:
-                uname = item_info["uname"] or USER_NAME_DICT.get(uid, uid)
-                area = item_info["area_v2_name"]
-                face = item_info["face"]
-                live_status = item_info["live_status"]
-                room_id = item_info["room_id"]
-                room_title = item_info["title"]
-                room_cover_url = item_info["cover_from_user"] or ROOM_COVER_DICT.get(
-                    uid, ""
+        live_url = f"https://live.bilibili.com/{room_id}"
+        reporter.set_status(
+            Slot.LIVE,
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            + " - "
+            + Fore.CYAN
+            + f"查询{uname}直播状态"
+            + Style.RESET_ALL,
+        )
+        # 头像与动态侧共用 bili.face：同一张图只是 URL 形式不同就不改写
+        if face and _face_key(face) != _face_key(USER_FACE_DICT.get(uid)):
+            USER_FACE_DICT[uid] = face
+
+        if LIVING_STATUS_DICT.get(uid) is None:
+            # 首次见到该用户：昵称/头像直接写入共用的用户信息，不做变更推送
+            USER_NAME_DICT[uid] = uname
+            _save_user_info(uid)
+            ROOM_TITLE_DICT[uid] = room_title
+            LIVING_STATUS_DICT[uid] = live_status
+            if room_cover_url == "":
+                room_cover_url = keyframe
+            ROOM_COVER_DICT[uid] = room_cover_url
+            _save_live_info(uid)
+            if live_status == 1:
+                logger.info(f"【{uname}】【{area}】【{room_title}】直播中", prefix)
+            else:
+                logger.info(
+                    f"【{uname}】【{area}】【{room_title}】未开播",
+                    prefix,
+                    Fore.CYAN,
                 )
-                keyframe = item_info["keyframe"]
-            except (KeyError, TypeError):
-                logger.error(
-                    f"【{uid}】返回数据不完整, 休眠一分钟, url: {query_url} \ndata:{item_info}",
+            continue
+
+        icon_path = get_icon(headers, face, prefix, "bili", uname, "face")
+
+        image = get_image(room_cover_url, headers, prefix, "bili", uname, "cover")
+
+        chk_diff = partial(
+            check_diff,
+            uid=uid,
+            uname=uname,
+            prefix=prefix,
+            color=Fore.CYAN,
+            on_click=live_url,
+            icon_path=icon_path,
+            source="query_live_status_batch",
+        )
+        # 昵称与动态侧共用同一份状态：改名由先看到的一侧推送，另一侧就是"无变化"
+        chk_diff(uname, USER_NAME_DICT, "B站昵称")
+        _save_user_info(uid)
+        chk_diff(room_title, ROOM_TITLE_DICT, "直播间标题")
+
+        if room_cover_url:
+            chk_diff(
+                room_cover_url,
+                ROOM_COVER_DICT,
+                "直播间封面",
+                pic=room_cover_url,
+                image=image,
+            )
+
+        if LIVING_STATUS_DICT[uid] != live_status:
+            if live_status == 1:
+                logger.info(
+                    f"【{uname}】【{area}】【{room_title}】开播了, url: {live_url}",
                     prefix,
                 )
-                sleep(60)
-                return
-            live_url = f"https://live.bilibili.com/{room_id}"
-            reporter.set_status(
-                Slot.LIVE,
-                datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                + " - "
-                + Fore.CYAN
-                + f"查询{uname}直播状态"
-                + Style.RESET_ALL,
-            )
-            # 头像与动态侧共用 bili.face：同一张图只是 URL 形式不同就不改写
-            if face and _face_key(face) != _face_key(USER_FACE_DICT.get(uid)):
-                USER_FACE_DICT[uid] = face
-
-            if LIVING_STATUS_DICT.get(uid) is None:
-                # 首次见到该用户：昵称/头像直接写入共用的用户信息，不做变更推送
-                USER_NAME_DICT[uid] = uname
-                _save_user_info(uid)
-                ROOM_TITLE_DICT[uid] = room_title
-                LIVING_STATUS_DICT[uid] = live_status
-                if room_cover_url == "":
-                    room_cover_url = keyframe
-                ROOM_COVER_DICT[uid] = room_cover_url
-                _save_live_info(uid)
-                if live_status == 1:
-                    logger.info(f"【{uname}】【{area}】【{room_title}】直播中", prefix)
+                if uid in special:
+                    audio = {
+                        "src": "ms-winsoundevent:Notification.Looping.Alarm",
+                        "loop": "true",
+                    }
                 else:
-                    logger.info(
-                        f"【{uname}】【{area}】【{room_title}】未开播",
-                        prefix,
-                        Fore.CYAN,
-                    )
-                continue
-
-            icon_path = get_icon(headers, face, prefix, "bili", uname, "face")
-
-            image = get_image(room_cover_url, headers, prefix, "bili", uname, "cover")
-
-            chk_diff = partial(
-                check_diff,
-                uid=uid,
-                uname=uname,
-                prefix=prefix,
-                color=Fore.CYAN,
-                on_click=live_url,
-                icon_path=icon_path,
-                source="query_live_status_batch",
-            )
-            # 昵称与动态侧共用同一份状态：改名由先看到的一侧推送，另一侧就是"无变化"
-            chk_diff(uname, USER_NAME_DICT, "B站昵称")
-            _save_user_info(uid)
-            chk_diff(room_title, ROOM_TITLE_DICT, "直播间标题")
-
-            if room_cover_url:
-                chk_diff(
-                    room_cover_url,
-                    ROOM_COVER_DICT,
-                    "直播间封面",
-                    pic=room_cover_url,
+                    audio = None
+                notify(
+                    f"【{uname}】开播了",
+                    f"【{area}】" + room_title,
+                    on_click=live_url,
+                    audio=audio,
                     image=image,
-                )
-
-            if LIVING_STATUS_DICT[uid] != live_status:
-                if live_status == 1:
-                    logger.info(
-                        f"【{uname}】【{area}】【{room_title}】开播了, url: {live_url}",
-                        prefix,
-                    )
-                    if uid in special:
-                        audio = {
-                            "src": "ms-winsoundevent:Notification.Looping.Alarm",
-                            "loop": "true",
-                        }
-                    else:
-                        audio = None
-                    notify(
-                        f"【{uname}】开播了",
-                        f"【{area}】" + room_title,
-                        on_click=live_url,
-                        audio=audio,
-                        image=image,
-                        icon=icon_path,
-                        pic_url=room_cover_url,
-                        uid=uid,
-                        source="query_live_status_batch",
-                    )
-                else:
-                    logger.info(f"【{uname}】下播了", prefix, Fore.CYAN)
-                LIVING_STATUS_DICT[uid] = live_status
-            elif live_status == 1:
-                logger.debug(
-                    f"【{uname}】【{area}】【{room_title}】直播中", prefix, Fore.GREEN
+                    icon=icon_path,
+                    pic_url=room_cover_url,
+                    uid=uid,
+                    source="query_live_status_batch",
                 )
             else:
-                logger.debug(
-                    f"【{uname}】【{area}】【{room_title}】未开播", prefix, Fore.CYAN
-                )
-            _save_live_info(uid)
+                logger.info(f"【{uname}】下播了", prefix, Fore.CYAN)
+            LIVING_STATUS_DICT[uid] = live_status
+        elif live_status == 1:
+            logger.debug(
+                f"【{uname}】【{area}】【{room_title}】直播中", prefix, Fore.GREEN
+            )
+        else:
+            logger.debug(
+                f"【{uname}】【{area}】【{room_title}】未开播", prefix, Fore.CYAN
+            )
+        _save_live_info(uid)
+
+
+
+def query_live_status_batch(uid_list, reporter):
+    """抓取并处理一批用户的 B 站直播状态。"""
+    live_status_list = fetch_live_status_batch(uid_list, reporter)
+    if live_status_list is None:
+        return
+    process_live_status_batch(live_status_list, reporter)
 
 
 def get_headers(uid):
