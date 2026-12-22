@@ -4,7 +4,7 @@ fastapi<0.136.0
 starlette<1.0
 uvicorn
 jinja2
-reprint
+tqdm
 apscheduler
 win11toast; sys_platform == 'win32'
 qq-botpy

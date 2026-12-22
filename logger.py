@@ -4,11 +4,10 @@ import logging
 from logging.handlers import TimedRotatingFileHandler
 import sys
 import os
-import threading
 from colorama import Fore, Style
 from time import time
 from collections import deque
-from reprint import output
+from tqdm import tqdm
 import shutil
 from datetime import datetime, timedelta
 import unicodedata
@@ -57,12 +56,32 @@ def process_prefix(prefix):
     return prefix_dict[prefix]
 
 
-def clear_output(fn):
-    def wrapper(*args, **kwargs):
-        output_manager.clear()
-        fn(*args, **kwargs)
+#: 控制台输出流。colorama.init() 在运行期会替换 sys.stdout，这里固定为导入时的
+#: 流对象；状态行与日志必须共用同一个对象，tqdm.write 才能识别并清屏重绘状态行。
+_console_stream = sys.stdout
 
-    return wrapper
+
+class TqdmOutputStream:
+    """兼容 tqdm 的日志输出流。
+
+    write 只缓存，flush 时整条交给 tqdm.write（StreamHandler 每次 emit 末尾
+    都会 flush）。整条一次写出只清屏重绘一次：多行日志中间不会插入面板重绘，
+    其 ANSI 颜色不会被状态行的复位码打断。
+    """
+
+    def __init__(self):
+        self._pending = ""
+
+    def write(self, s):
+        self._pending += s
+        return len(s)
+
+    def flush(self):
+        if not self._pending:
+            return
+        text = self._pending[:-1] if self._pending.endswith("\n") else self._pending
+        self._pending = ""
+        tqdm.write(text, file=_console_stream)
 
 
 def move_old_logs(directory):
@@ -135,7 +154,7 @@ class mylogger:
         logger.setLevel(self.log_level)
         logger.propagate = False  # 防止日志传递给根记录器
 
-        console_handler = logging.StreamHandler(stream=sys.stdout)
+        console_handler = logging.StreamHandler(stream=TqdmOutputStream())
         web_handler = logging.StreamHandler(stream=output_stream)
         console_handler.setFormatter(formatter)
         web_handler.setFormatter(formatter)
@@ -178,7 +197,7 @@ class mylogger:
         if color:
             full_msg = color + full_msg + Style.RESET_ALL
         if logging.getLevelNamesMapping()[level.upper()] >= self.log_level:
-            clear_output(getattr(self.console_logger, level))(full_msg, stacklevel=4)
+            getattr(self.console_logger, level)(full_msg, stacklevel=3)
 
     def info(self, msg, prefix="", color=Fore.LIGHTGREEN_EX):
         self._log_message("info", msg, prefix, color)
@@ -218,11 +237,12 @@ class OutputManager:
     对外按 Slot 寻址，调用方不依赖行号。
     """
 
-    def __init__(self, output_list):
-        self.output_list = output_list
-        self.length = len(output_list)
+    def __init__(self, bars):
+        self.bars = bars
+        self.length = len(bars)
         self.msg = [""] * self.length
         self.swi = [0] * self.length
+        self.rendered = [""] * self.length
         self.cnt = 0
 
     def set_status(self, slot, text):
@@ -242,20 +262,32 @@ class OutputManager:
         self.cnt += 1
 
     def refresh(self):
-        """当所有任务初始化完成后，刷新output_list"""
+        """当所有任务初始化完成后，刷新状态行"""
         if sum(self.swi) == self.cnt:
-            with lock:
-                for i in range(self.length):
-                    if self.msg[i]:
-                        self.output_list[i] = self.msg[i]
-
-    def clear(self):
-        with lock:
             for i in range(self.length):
-                self.output_list[i] = ""
+                if self.msg[i] and self.msg[i] != self.rendered[i]:
+                    self.rendered[i] = self.msg[i]
+                    self.bars[i].set_description_str(self.msg[i])
+
+
+def _make_status_bars():
+    """每个槽位一个只显示文本的 tqdm 状态行，按 Slot 顺序自上而下排列。
+
+    非 tty（重定向输出）时禁用，避免把控制序列写进管道。
+    """
+    disable = not _console_stream.isatty()
+    return [
+        tqdm(
+            total=0,
+            bar_format="{desc}",
+            position=i,
+            leave=True,
+            file=_console_stream,
+            disable=disable,
+        )
+        for i in range(len(Slot))
+    ]
 
 
 logger = mylogger()
-with output(output_type="list", initial_len=len(Slot), interval=0) as output_list:
-    lock = threading.Lock()
-    output_manager = OutputManager(output_list)
+output_manager = OutputManager(_make_status_bars())
