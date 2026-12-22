@@ -188,7 +188,7 @@ def bili_dynamic_loop():
     if not enabled("bili", "enable_dynamic_push"):
         logger.warning("未开启动态推送功能", prefix)
         return
-    output_manager.inc_cnt()
+    output_manager.register(Slot.BILI)
     logger.info("开始检测动态", prefix, Fore.GREEN)
     sched = Scheduler("bili_dy")
     web.scheduler_registry["bili_dy"] = sched
@@ -238,7 +238,7 @@ def bili_live_loop():
     if not enabled("bili", "enable_living_push"):
         logger.warning("未开启直播推送功能", prefix)
         return
-    output_manager.inc_cnt()
+    output_manager.register(Slot.LIVE)
     logger.info("开始检测直播", prefix, Fore.GREEN)
 
     if CLIENT:
@@ -282,7 +282,7 @@ def weibo_loop():
     if not enabled("weibo", "enable_dynamic_push"):
         logger.warning("未开启微博推送功能", prefix)
         return
-    output_manager.inc_cnt()
+    output_manager.register(Slot.WEIBO)
     logger.info("开始检测微博", prefix, Fore.GREEN)
     sched = Scheduler("weibo")
     web.scheduler_registry["weibo"] = sched
@@ -334,7 +334,7 @@ def afd_loop():
     if not enabled("afd", "enable_dynamic_push"):
         logger.warning("未开启动态推送功能", prefix)
         return
-    output_manager.inc_cnt()
+    output_manager.register(Slot.AFD)
     logger.info("开始检测爱发电", prefix, Fore.GREEN)
 
     if CLIENT:

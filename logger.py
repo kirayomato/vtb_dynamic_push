@@ -2,16 +2,16 @@ import io
 from enum import IntEnum
 import logging
 from logging.handlers import TimedRotatingFileHandler
-import sys
 import os
 from colorama import Fore, Style
 from time import time
 from collections import deque
-from tqdm import tqdm
 import shutil
 from datetime import datetime, timedelta
 import unicodedata
 from apscheduler.schedulers.background import BackgroundScheduler
+
+from status_panel import StatusPanel, TqdmLogStream
 
 prefix_dict = {}
 
@@ -56,34 +56,6 @@ def process_prefix(prefix):
     return prefix_dict[prefix]
 
 
-#: 控制台输出流。colorama.init() 在运行期会替换 sys.stdout，这里固定为导入时的
-#: 流对象；状态行与日志必须共用同一个对象，tqdm.write 才能识别并清屏重绘状态行。
-_console_stream = sys.stdout
-
-
-class TqdmOutputStream:
-    """兼容 tqdm 的日志输出流。
-
-    write 只缓存，flush 时整条交给 tqdm.write（StreamHandler 每次 emit 末尾
-    都会 flush）。整条一次写出只清屏重绘一次：多行日志中间不会插入面板重绘，
-    其 ANSI 颜色不会被状态行的复位码打断。
-    """
-
-    def __init__(self):
-        self._pending = ""
-
-    def write(self, s):
-        self._pending += s
-        return len(s)
-
-    def flush(self):
-        if not self._pending:
-            return
-        text = self._pending[:-1] if self._pending.endswith("\n") else self._pending
-        self._pending = ""
-        tqdm.write(text, file=_console_stream)
-
-
 def move_old_logs(directory):
     """
     将指定目录及其子目录下修改日期在一个月前的 .log 文件移动到 old 文件夹中。
@@ -112,13 +84,17 @@ def move_old_logs(directory):
 
 
 class mylogger:
-    def __init__(self, log_dir="log"):
+    def __init__(self, log_dir="log", console_stream=None):
         self.log_dir = log_dir
         self.error_count = deque(maxlen=10)  # 限制错误计数队列长度
         #: "一小时内累计大量报错"时的告警回调，未注册则不告警
         self.error_notifier = None
         #: 日志旁路钩子列表，签名 handler(level, msg, prefix)
         self.log_hooks = []
+        #: 控制台日志流，需与状态行共用同一个底层终端流
+        self.console_stream = (
+            TqdmLogStream() if console_stream is None else console_stream
+        )
         os.makedirs(log_dir, exist_ok=True)
         self.log_level = logging.INFO
         self._setup_loggers()
@@ -154,7 +130,7 @@ class mylogger:
         logger.setLevel(self.log_level)
         logger.propagate = False  # 防止日志传递给根记录器
 
-        console_handler = logging.StreamHandler(stream=TqdmOutputStream())
+        console_handler = logging.StreamHandler(stream=self.console_stream)
         web_handler = logging.StreamHandler(stream=output_stream)
         console_handler.setFormatter(formatter)
         web_handler.setFormatter(formatter)
@@ -231,68 +207,5 @@ class Slot(IntEnum):
     AFD = 3  # 爱发电动态
 
 
-class OutputManager:
-    """管理控制台面板的状态行与就绪门控。
-
-    对外按 Slot 寻址，调用方不依赖行号。状态直接写入对应的状态行，
-    但在所有任务完成初始化（sum(swi) == cnt）之前只暂存不显示。
-    """
-
-    def __init__(self, bars):
-        self.bars = bars
-        self.msg = [""] * len(bars)
-        self.swi = [0] * len(bars)
-        self.cnt = 0
-
-    def _ready(self):
-        return sum(self.swi) == self.cnt
-
-    def _render(self, slot):
-        bar = self.bars[slot]
-        text = self.msg[slot]
-        if text and getattr(bar, "desc", None) != text:
-            bar.set_description_str(text)
-
-    def set_status(self, slot, text):
-        """写入某个槽位的状态行；未就绪时只暂存不显示。"""
-        self.msg[slot] = text
-        if self._ready():
-            self._render(slot)
-
-    def mark_ready(self, slot):
-        """标记某个槽位对应的任务已完成初始化，就绪时补显示已暂存的状态。"""
-        self.swi[slot] = 1
-        if self._ready():
-            for i in range(len(self.bars)):
-                self._render(i)
-
-    def is_ready(self, slot):
-        """某个槽位对应的任务是否已完成初始化。"""
-        return bool(self.swi[slot])
-
-    def inc_cnt(self):
-        """增加已完成初始化的任务计数"""
-        self.cnt += 1
-
-
-def _make_status_bars():
-    """每个槽位一个只显示文本的 tqdm 状态行，按 Slot 顺序自上而下排列。
-
-    非 tty（重定向输出）时禁用，避免把控制序列写进管道。
-    """
-    disable = not _console_stream.isatty()
-    return [
-        tqdm(
-            total=0,
-            bar_format="{desc}",
-            position=i,
-            leave=True,
-            file=_console_stream,
-            disable=disable,
-        )
-        for i in range(len(Slot))
-    ]
-
-
-logger = mylogger()
-output_manager = OutputManager(_make_status_bars())
+output_manager = StatusPanel(len(Slot))
+logger = mylogger(console_stream=output_manager.log_stream)
