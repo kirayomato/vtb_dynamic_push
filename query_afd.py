@@ -33,6 +33,10 @@ prefix = "【查询爱发电】"
 
 _prefix = "【爱发电持久化】"
 
+#: 本进程内已打印过初始化日志的用户，每个用户每进程只打印一次。
+_INIT_REPORTED = set()
+_PLAN_INIT_REPORTED = set()
+
 
 def init_state():
     """从本地数据库恢复上次运行的状态，避免重新初始化。
@@ -223,6 +227,7 @@ def process_afd_posts(uid, payload, reporter):
         dyn_set_many("afd", uid, DYNAMIC_DICT[uid])
         created_at = datetime.fromtimestamp(cards[-1]["publish_time"])
         dynamic_time = created_at.strftime("%Y-%m-%d %H:%M:%S")
+        _INIT_REPORTED.add(uid)
         logger.info(
             f"【{uname}】爱发电初始化, len={len(DYNAMIC_DICT[uid])}, last: {dynamic_time}",
             prefix,
@@ -232,6 +237,16 @@ def process_afd_posts(uid, payload, reporter):
             f"【{uname}】爱发电初始化 {DYNAMIC_DICT[uid]}", prefix, Fore.LIGHTCYAN_EX
         )
         return False
+
+    if uid not in _INIT_REPORTED:
+        _INIT_REPORTED.add(uid)
+        created_at = datetime.fromtimestamp(cards[-1]["publish_time"])
+        dynamic_time = created_at.strftime("%Y-%m-%d %H:%M:%S")
+        logger.info(
+            f"【{uname}】爱发电初始化, len={len(DYNAMIC_DICT[uid])}, last: {dynamic_time}",
+            prefix,
+            Fore.LIGHTCYAN_EX,
+        )
 
     icon_path = get_icon(headers, face, prefix, "afdian", uname, "face")
     chk_diff = partial(
@@ -393,6 +408,7 @@ def process_afd_plans(uid, cards, payload, reporter):
             PLAN_DICT[uid][mblog_id] = content, pic_url
         _save_plans(uid)
 
+        _PLAN_INIT_REPORTED.add(uid)
         logger.info(
             f"【{uname}】爱发电计划初始化, len={len(PLAN_DICT[uid])}",
             prefix,
@@ -402,6 +418,14 @@ def process_afd_plans(uid, cards, payload, reporter):
             f"【{uname}】爱发电计划初始化 {PLAN_DICT[uid]}", prefix, Fore.LIGHTCYAN_EX
         )
         return
+
+    if uid not in _PLAN_INIT_REPORTED:
+        _PLAN_INIT_REPORTED.add(uid)
+        logger.info(
+            f"【{uname}】爱发电计划初始化, len={len(PLAN_DICT[uid])}",
+            prefix,
+            Fore.LIGHTCYAN_EX,
+        )
 
     for card in reversed(cards):
         plan_id = card["plan_id"]

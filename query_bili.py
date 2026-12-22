@@ -56,6 +56,9 @@ _prefix = "【B站持久化】"
 #: 进程重启即清空，会重新兜底。
 _SPECIAL_BACKFILLED = set()
 
+#: 本进程内已打印过初始化日志的用户，每个用户每进程只打印一次。
+_INIT_REPORTED = set()
+
 #: 解析降级时 get_content 会吐出的占位文案。这些不是作者改的内容，
 #: 已入库的条目碰到它们要保留旧值，否则会误推「修改了动态」。
 _DEGRADED_TEXT = ("充电动态，获取内容失败", "源动态已被作者删除")
@@ -457,6 +460,7 @@ def process_bili_dynamic(uid, items, reporter):
             DYNAMIC_DICT[uid][dynamic_id] = content, pic_url, timestamp
         _save_user_info(uid)
         dyn_set_many("bili", uid, DYNAMIC_DICT[uid])
+        _INIT_REPORTED.add(uid)
         logger.info(
             f"【{uname}】动态初始化,len={len(DYNAMIC_DICT[uid])}",
             prefix,
@@ -466,6 +470,13 @@ def process_bili_dynamic(uid, items, reporter):
             f"【{uname}】动态初始化 {DYNAMIC_DICT[uid]}", prefix, Fore.LIGHTBLUE_EX
         )
         return get_active(DYNAMIC_DICT, uid)
+    if uid not in _INIT_REPORTED:
+        _INIT_REPORTED.add(uid)
+        logger.info(
+            f"【{uname}】动态初始化,len={len(DYNAMIC_DICT[uid])}",
+            prefix,
+            Fore.LIGHTBLUE_EX,
+        )
     icon_path = get_icon(headers, face, prefix, "bili", uname, "face")
     chk_diff = partial(
         check_diff,

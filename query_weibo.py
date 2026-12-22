@@ -55,6 +55,9 @@ _prefix = "【微博持久化】"
 #: 进程重启即清空，会重新兜底。
 _SPECIAL_BACKFILLED = set()
 
+#: 本进程内已打印过初始化日志的用户，每个用户每进程只打印一次。
+_INIT_REPORTED = set()
+
 
 def get_video_urls(mblog):
     """提取微博里可下载的视频地址，返回 [(url, 文件名提示)]。
@@ -433,6 +436,7 @@ def process_weibo_dynamic(uid, payload, reporter):
             cards[-1]["mblog"]["created_at"], "%a %b %d %H:%M:%S %z %Y"
         )
         display_time = created_at.strftime("%Y-%m-%d %H:%M:%S")
+        _INIT_REPORTED.add(uid)
         logger.info(
             f"【{uname}】微博初始化, len={len(DYNAMIC_DICT[uid])}, last: {display_time}",
             prefix,
@@ -442,6 +446,18 @@ def process_weibo_dynamic(uid, payload, reporter):
             f"【{uname}】微博初始化 {DYNAMIC_DICT[uid]}", prefix, Fore.LIGHTYELLOW_EX
         )
         return get_active(DYNAMIC_DICT, uid)
+
+    if uid not in _INIT_REPORTED:
+        _INIT_REPORTED.add(uid)
+        created_at = datetime.strptime(
+            cards[-1]["mblog"]["created_at"], "%a %b %d %H:%M:%S %z %Y"
+        )
+        display_time = created_at.strftime("%Y-%m-%d %H:%M:%S")
+        logger.info(
+            f"【{uname}】微博初始化, len={len(DYNAMIC_DICT[uid])}, last: {display_time}",
+            prefix,
+            Fore.LIGHTYELLOW_EX,
+        )
 
     icon_path = get_icon(headers, face, prefix, "weibo", uname, "face")
 
