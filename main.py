@@ -397,5 +397,4 @@ if __name__ == "__main__":
     for name, target in threads:
         threading.Thread(target=target, daemon=True, name=name).start()
     while True:
-        output_manager.refresh()
-        sleep(0.1)
+        sleep(1)

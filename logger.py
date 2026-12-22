@@ -232,26 +232,39 @@ class Slot(IntEnum):
 
 
 class OutputManager:
-    """管理控制台面板的状态行与刷新节流。
+    """管理控制台面板的状态行与就绪门控。
 
-    对外按 Slot 寻址，调用方不依赖行号。
+    对外按 Slot 寻址，调用方不依赖行号。状态直接写入对应的状态行，
+    但在所有任务完成初始化（sum(swi) == cnt）之前只暂存不显示。
     """
 
     def __init__(self, bars):
         self.bars = bars
-        self.length = len(bars)
-        self.msg = [""] * self.length
-        self.swi = [0] * self.length
-        self.rendered = [""] * self.length
+        self.msg = [""] * len(bars)
+        self.swi = [0] * len(bars)
         self.cnt = 0
 
+    def _ready(self):
+        return sum(self.swi) == self.cnt
+
+    def _render(self, slot):
+        bar = self.bars[slot]
+        text = self.msg[slot]
+        if text and getattr(bar, "desc", None) != text:
+            bar.set_description_str(text)
+
     def set_status(self, slot, text):
-        """写入某个槽位的状态行。"""
+        """写入某个槽位的状态行；未就绪时只暂存不显示。"""
         self.msg[slot] = text
+        if self._ready():
+            self._render(slot)
 
     def mark_ready(self, slot):
-        """标记某个槽位对应的任务已完成初始化。"""
+        """标记某个槽位对应的任务已完成初始化，就绪时补显示已暂存的状态。"""
         self.swi[slot] = 1
+        if self._ready():
+            for i in range(len(self.bars)):
+                self._render(i)
 
     def is_ready(self, slot):
         """某个槽位对应的任务是否已完成初始化。"""
@@ -260,14 +273,6 @@ class OutputManager:
     def inc_cnt(self):
         """增加已完成初始化的任务计数"""
         self.cnt += 1
-
-    def refresh(self):
-        """当所有任务初始化完成后，刷新状态行"""
-        if sum(self.swi) == self.cnt:
-            for i in range(self.length):
-                if self.msg[i] and self.msg[i] != self.rendered[i]:
-                    self.rendered[i] = self.msg[i]
-                    self.bars[i].set_description_str(self.msg[i])
 
 
 def _make_status_bars():
