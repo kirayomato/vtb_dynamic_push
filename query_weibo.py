@@ -58,6 +58,41 @@ _SPECIAL_BACKFILLED = set()
 #: 本进程内已打印过初始化日志的用户，每个用户每进程只打印一次。
 _INIT_REPORTED = set()
 
+#: 微博图床尺寸段，按清晰度从高到低。
+#: m.weibo.cn 的 pics[] 只给 url(orj360) 与 large 两个候选，large 里的实际
+#: 路径段才是清晰度判据（实测为 mw2000）；未知段排在所有已知段之后，避免把
+#: community-share 之类非尺寸路径误判为高清。
+_PIC_SIZE_ORDER = (
+    "large",
+    "mw2000",
+    "orj1080",
+    "orj720",
+    "orj540",
+    "bmiddle",
+    "orj360",
+    "thumbnail",
+)
+
+
+def _pic_size_rank(url):
+    parts = url.split("?", 1)[0].split("/")
+    seg = parts[-2] if len(parts) >= 2 else ""
+    try:
+        return _PIC_SIZE_ORDER.index(seg)
+    except ValueError:
+        return len(_PIC_SIZE_ORDER)
+
+
+def pick_pic_url(pic):
+    """按尺寸段优先级从单张微博图片信息里选最清晰的 URL。"""
+    candidates = []
+    large = pic.get("large")
+    if isinstance(large, dict) and large.get("url"):
+        candidates.append(large["url"])
+    if pic.get("url"):
+        candidates.append(pic["url"])
+    return min(candidates, key=_pic_size_rank) if candidates else None
+
 
 def get_video_urls(mblog):
     """提取微博里可下载的视频地址，返回 [(url, 文件名提示)]。
@@ -348,7 +383,7 @@ def process_weibo_dynamic(uid, payload, reporter):
     def get_pic(card):
         pic_url = card.get("pics")
         if pic_url:
-            return [i["large"]["url"] for i in pic_url]
+            return [url for pic in pic_url if (url := pick_pic_url(pic))] or None
         elif "page_info" in card:
             return card["page_info"]["page_pic"]["url"]
         return None

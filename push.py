@@ -77,6 +77,10 @@ def check_response_is_ok(response=None):
 _PROXYABLE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".mp4", ".mov", ".flv")
 #: 反代只服务微博系图床
 _PROXY_HOSTS = ("sina", "weibo")
+#: 反代时统一降到的尺寸段，与 query_weibo 的尺寸段优先级保持同一套词汇
+_PROXY_SIZE_SEGMENTS = re.compile(
+    r"/(?:mw2000|orj1080|orj720|orj540|large|bmiddle|orj360|thumbnail)/"
+)
 
 
 def is_proxyable(url):
@@ -467,7 +471,7 @@ def notify(
     if pic_url and is_proxyable(pic_url):
         if global_config.get("image_proxy", "enable") == "true":
             host = global_config.get("image_proxy", "proxy_host", "127.0.0.1")
-            pic_url = pic_url.replace("/large/", "/bmiddle/")
+            pic_url = _PROXY_SIZE_SEGMENTS.sub("/bmiddle/", pic_url, count=1)
             pic_url = f"http://{host}/proxy?url={quote(pic_url)}"
         else:
             pic_url = None
