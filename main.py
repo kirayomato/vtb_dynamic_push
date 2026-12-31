@@ -86,21 +86,44 @@ def _warn_unknown_targets(section, key, unknown, prefix):
         _unknown_targets.pop((section, key), None)
 
 
+# uid 列表与客户端“同步服务端”开关的对应关系
+_SYNC_UID_KEYS = {
+    ("weibo", "uid_list"): "sync_weibo_uids",
+    ("bili", "dynamic_uid_list"): "sync_bili_dynamic_uids",
+    ("bili", "live_uid_list"): "sync_bili_live_uids",
+    ("afd", "uid_list"): "sync_afd_uids",
+}
+
+
+def _sync_server_uids(section, key):
+    """客户端是否始终使用服务端下发的该 uid 列表（忽略本地填写）。"""
+    option = _SYNC_UID_KEYS.get((section, key))
+    if not option:
+        return False
+    value = (config.get("client", option, "") or "").strip().lower()
+    return value in ("true", "1", "yes", "on")
+
+
 def read_uids(section, key, prefix):
     """读 uid 列表并拆分。
 
     未配置视为该平台未使用，提示后返回 None，调用方据此结束线程。
-    客户端优先使用本地填写的 uid 列表，留空时沿用服务端下发的目标配置。
+    客户端开启对应的 sync_*_uids 开关时始终使用服务端下发的该 uid 列表；
+    否则优先使用本地填写的 uid 列表，留空时沿用服务端下发的目标配置。
     """
     uid_list = config.get(section, key)
-    if CLIENT and (uid_list or "").strip():
-        uids = [u.strip() for u in uid_list.split(",") if u.strip()]
-        server_uids = set(_remote_targets().get(section, {}).get(key) or [])
-        _warn_unknown_targets(
-            section, key, [uid for uid in uids if uid not in server_uids], prefix
-        )
-    elif CLIENT:
-        uids = _remote_targets().get(section, {}).get(key)
+    if CLIENT:
+        remote_uids = _remote_targets().get(section, {}).get(key) or []
+        if _sync_server_uids(section, key):
+            uids = remote_uids
+        elif (uid_list or "").strip():
+            uids = [u.strip() for u in uid_list.split(",") if u.strip()]
+            server_uids = set(remote_uids)
+            _warn_unknown_targets(
+                section, key, [uid for uid in uids if uid not in server_uids], prefix
+            )
+        else:
+            uids = remote_uids
     else:
         uids = uid_list.split(",") if uid_list else None
     if not uids:

@@ -10,6 +10,12 @@ role = server
 server_url = http://127.0.0.1:5000
 # 与服务端 [server] token 一致
 token =
+# 各平台 uid 列表是否始终同步服务端下发的目标配置
+# true: 忽略本地 uid 列表直接使用服务端；false/留空: 本地优先，留空时沿用服务端
+sync_weibo_uids = false
+sync_bili_dynamic_uids = false
+sync_bili_live_uids = false
+sync_afd_uids = false
 # client 角色专用快照拉取间隔（秒），留空则沿用各平台自己的 intervals_second 配置
 # 客户端按游标增量批量拉取，不再按 uid 逐个轮询
 bili_dynamic_intervals_second =

@@ -1226,7 +1226,7 @@
                             <button class="list-item-add" onclick="addConfigField(this)">+ 新增字段</button>
                         </div>`;
                     for (const [key, value] of Object.entries(options)) {
-                        const inputType = key.includes('enable') ? 'select' : 'input';
+                        const inputType = (key.includes('enable') || key.includes('sync')) ? 'select' : 'input';
                         if (inputType === 'select') {
                             html += `<div class="config-row">
                                 <label>${key}:</label>
