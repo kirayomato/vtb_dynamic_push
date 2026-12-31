@@ -1,3 +1,4 @@
+import os
 import threading
 from random import random
 from time import sleep, time
@@ -21,6 +22,7 @@ from query_weibo import (
     init_state as init_weibo_state,
 )
 from scheduler import Scheduler
+import storage
 from web import app
 
 #: 运行角色：client 不直接抓取平台数据，改为拉取服务端快照后本地处理
@@ -396,5 +398,10 @@ if __name__ == "__main__":
         threads.insert(1, ("监听服务端事件", issue_loop))
     for name, target in threads:
         threading.Thread(target=target, daemon=True, name=name).start()
-    while True:
-        sleep(1)
+    try:
+        while True:
+            sleep(1)
+    except BaseException as e:
+        logger.error(f"程序退出:{e}", "【主进程】")
+        storage.close()
+        os._exit(0)
