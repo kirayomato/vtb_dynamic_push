@@ -19,7 +19,7 @@ from utils import (
     check_diff,
     classify_item,
     fetch_json,
-    fmt_pics,
+    fmt_pics_field,
     format_re,
     get_active,
     get_icon,
@@ -559,7 +559,7 @@ def process_weibo_dynamic(uid, payload, reporter):
             old_ts = DYNAMIC_DICT[uid][mblog_id][2]
             logger.info(
                 f"【{uname}】修改了微博（{diff.fields}）({total}) {display_time}：\n"
-                f"{diff.summary()}, url: {url}\npics: {fmt_pics(pic_url)}",
+                f"{diff.summary()}, url: {url}{fmt_pics_field(pic_url)}",
                 prefix,
                 Fore.LIGHTYELLOW_EX,
             )
@@ -585,7 +585,7 @@ def process_weibo_dynamic(uid, payload, reporter):
         if status == NEW and action in ["微博更新", "转发微博"]:
             cnt += 1
         logger.info(
-            f"【{uname}】{action}({total}) {display_time}：\n{content}, url: {url}\npics: {fmt_pics(pic_url)}"
+            f"【{uname}】{action}({total}) {display_time}：\n{content}, url: {url}{fmt_pics_field(pic_url)}"
             + ("（历史微博，不进行推送）" if status == OLD_NEW else ""),
             prefix,
             Fore.LIGHTYELLOW_EX,
@@ -645,7 +645,7 @@ def process_weibo_dynamic(uid, payload, reporter):
                     )
 
                     logger.info(
-                        f"【{uname}】删除微博：\n{content}, url: {url}\npics: {fmt_pics(pic_url)}",
+                        f"【{uname}】删除微博：\n{content}, url: {url}{fmt_pics_field(pic_url)}",
                         prefix,
                         Fore.LIGHTYELLOW_EX,
                     )

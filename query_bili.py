@@ -15,7 +15,7 @@ from utils import (
     check_diff,
     classify_item,
     fetch_json,
-    fmt_pics,
+    fmt_pics_field,
     format_re,
     get_active,
     get_icon,
@@ -560,7 +560,7 @@ def process_bili_dynamic(uid, items, reporter):
             old_ts = DYNAMIC_DICT[uid][dynamic_id][2]
             logger.info(
                 f"【{uname}】修改了动态（{diff.fields}） {dynamic_time}：\n"
-                f"{diff.summary()}, url: {url}\npics: {fmt_pics(pic_url)}",
+                f"{diff.summary()}, url: {url}{fmt_pics_field(pic_url)}",
                 prefix,
                 Fore.LIGHTBLUE_EX,
             )
@@ -581,7 +581,7 @@ def process_bili_dynamic(uid, items, reporter):
 
         # NEW / OLD_NEW：都入库、下图、打日志；OLD_NEW 是旧 id，只不做通知
         logger.info(
-            f"【{uname}】{action} {dynamic_time}：\n{content}, url: {url}\npics: {fmt_pics(pic_url)}"
+            f"【{uname}】{action} {dynamic_time}：\n{content}, url: {url}{fmt_pics_field(pic_url)}"
             + ("（历史动态，不进行推送）" if status == OLD_NEW else ""),
             prefix,
             Fore.LIGHTBLUE_EX,
@@ -615,7 +615,7 @@ def process_bili_dynamic(uid, items, reporter):
 
             url = f"https://t.bilibili.com/{_id}"
             logger.info(
-                f"【{uname}】删除动态：\n{content}, url: {url}\npics: {fmt_pics(pic_url)}",
+                f"【{uname}】删除动态：\n{content}, url: {url}{fmt_pics_field(pic_url)}",
                 prefix,
                 Fore.LIGHTBLUE_EX,
             )

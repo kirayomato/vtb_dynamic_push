@@ -305,16 +305,18 @@ def check_diff(
 
 
 def fmt_pics(pic_url):
-    """把图片地址格式化成单行日志字段。
-
-    None/空 -> "-"；列表/元组 -> 空格分隔；其它 -> 原样 str。
-    用于统一各平台动态日志里的 url/pics 字段写法（避免 None 与列表 repr 噪声）。
-    """
+    """把图片地址格式化成单行日志文本，无图片时返回空串。"""
     if not pic_url:
-        return "-"
+        return ""
     if isinstance(pic_url, (list, tuple)):
-        return " ".join(str(i) for i in pic_url) or "-"
+        return " ".join(str(i) for i in pic_url)
     return str(pic_url)
+
+
+def fmt_pics_field(pic_url):
+    """动态日志里的可选 pics 字段：无图片时整行省略。"""
+    text = fmt_pics(pic_url)
+    return f"\npics: {text}" if text else ""
 
 
 def get_image(pic_url, headers, prefix, platform, uname, _type):
