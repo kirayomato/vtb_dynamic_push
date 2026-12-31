@@ -4,6 +4,7 @@
 通知与 web 面板的行为与独立运行一致。
 """
 
+import threading
 import time
 import traceback
 
@@ -18,6 +19,35 @@ from query_bili import process_bili_dynamic, process_live_status_batch
 from query_weibo import process_weibo_dynamic
 
 prefix = "【客户端】"
+
+_link_lock = threading.Lock()
+_link_down = False
+_link_noticed_at = 0.0
+_LINK_REMIND_INTERVAL = 300
+
+
+def report_server_error(reason):
+    """服务端请求失败：断连期间节流日志，避免多线程轮询刷屏。"""
+    global _link_down, _link_noticed_at
+    now = time.time()
+    with _link_lock:
+        if not _link_down:
+            _link_down = True
+            _link_noticed_at = now
+            logger.warning(f"服务端连接异常: {reason}", prefix)
+        elif now - _link_noticed_at >= _LINK_REMIND_INTERVAL:
+            _link_noticed_at = now
+            logger.warning(f"服务端仍未连接: {reason}", prefix)
+
+
+def report_server_ok():
+    """服务端请求成功，从断连状态恢复时打印一次。"""
+    global _link_down, _link_noticed_at
+    with _link_lock:
+        if _link_down:
+            _link_down = False
+            _link_noticed_at = 0.0
+            logger.info("服务端连接已恢复", prefix, Fore.GREEN)
 
 
 def _headers():
@@ -48,22 +78,22 @@ def _fetch(path, params=None, timeout=15, log_404=False):
             timeout=timeout,
         )
     except Exception as e:
-        logger.warning(f"请求服务端失败: {e}", prefix)
+        report_server_error(f"请求服务端失败: {e}")
         return None
     if resp.status_code == 404:
         if log_404:
-            logger.warning(f"服务端接口不存在, 请确认服务端版本: {path}", prefix)
+            report_server_error(f"服务端接口不存在, 请确认服务端版本: {path}")
         return None
     if not resp.ok:
-        logger.warning(
-            f"服务端返回 status:{resp.status_code}, {resp.text[:200]}", prefix
-        )
+        report_server_error(f"服务端返回 status:{resp.status_code}, {resp.text[:200]}")
         return None
     try:
-        return resp.json()
+        data = resp.json()
     except ValueError as e:
-        logger.warning(f"服务端返回解析失败: {e}", prefix)
+        report_server_error(f"服务端返回解析失败: {e}")
         return None
+    report_server_ok()
+    return data
 
 
 def _pull(path, uids, cursor):
@@ -180,16 +210,16 @@ def issue_loop():
             )
             if resp.ok:
                 data = resp.json()
+                report_server_ok()
                 for issue in data.get("issues", []):
                     _replay(issue)
                 cursor = data.get("cursor", cursor)
                 if data.get("dropped"):
                     logger.warning("服务端事件队列已满, 部分早期事件被丢弃", prefix)
                 continue
-            logger.warning(
-                f"监听服务端事件失败 status:{resp.status_code}, {resp.text[:200]}",
-                prefix,
+            report_server_error(
+                f"监听服务端事件失败 status:{resp.status_code}, {resp.text[:200]}"
             )
         except Exception as e:
-            logger.warning(f"监听服务端事件出错: {e}", prefix)
+            report_server_error(f"监听服务端事件出错: {e}")
         time.sleep(5)

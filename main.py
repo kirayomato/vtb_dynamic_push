@@ -37,6 +37,8 @@ if CLIENT:
         pull_live_status,
         pull_weibo,
         query_valid,
+        report_server_error,
+        report_server_ok,
     )
 else:
     from server_query import (
@@ -123,9 +125,10 @@ def _remote_targets():
         try:
             _targets_cache = get_targets()
             _targets_ts = time()
+            report_server_ok()
             return _targets_cache
         except Exception as e:
-            logger.warning(f"获取服务端目标配置失败【{e}】", "【客户端】")
+            report_server_error(f"获取服务端目标配置失败【{e}】")
             if _targets_cache:
                 return _targets_cache
             sleep(5)
