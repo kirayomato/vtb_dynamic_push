@@ -200,6 +200,7 @@
 
         .config-section-head h3 {
             margin: 0;
+            overflow-wrap: anywhere;
         }
 
         .config-row .new-field-key {
@@ -221,12 +222,28 @@
             width: 180px;
             flex-shrink: 0;
             font-size: 16px;
+            overflow-wrap: anywhere;
         }
 
         .config-row input,
-        .config-row select {
+        .config-row select,
+        .config-row textarea {
             flex: 1;
+            min-width: 0;
             font-size: 16px;
+        }
+
+        .config-row textarea:not(.list-item-input) {
+            resize: none;
+            overflow: hidden;
+            padding: 5px 10px;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            background: var(--bg-tertiary);
+            color: var(--text-primary);
+            line-height: normal;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         .modal-footer {
@@ -271,6 +288,7 @@
         /* 列表配置样式 */
         .list-config {
             flex: 1;
+            min-width: 0;
             display: flex;
             flex-direction: column;
             gap: 5px;
@@ -286,6 +304,8 @@
             display: flex;
             gap: 3px;
             align-items: center;
+            max-width: 100%;
+            min-width: 0;
             background: var(--bg-tertiary);
             padding: 3px 5px;
             border-radius: 3px;
@@ -300,6 +320,10 @@
             width: auto;
             min-width: 30px;
             max-width: 100px;
+            resize: none;
+            overflow: hidden;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
 
         .list-item-input:focus {
@@ -314,6 +338,7 @@
             border: none;
             width: 20px;
             height: 20px;
+            flex-shrink: 0;
             cursor: pointer;
             display: flex;
             align-items: center;
@@ -334,10 +359,14 @@
             padding: 2px 8px;
             background: transparent;
             border-radius: 3px;
-            white-space: nowrap;
+            white-space: normal;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+            min-width: 0;
         }
 
         .list-item-add {
+            flex-shrink: 0;
             background: transparent;
             color: #4caf50;
             border: 1px dashed #4caf50;
@@ -797,7 +826,7 @@
                 </label>
                 <button onclick="closeConfigEditor()">×</button>
             </div>
-            <div class="modal-body" id="configForm">
+            <div class="modal-body" id="configForm" oninput="if (event.target.tagName === 'TEXTAREA') autoSizeTextarea(event.target)">
                 <div class="loading">加载中...</div>
             </div>
             <div class="modal-footer">
@@ -1223,7 +1252,7 @@
                                     displayName = `<span class="list-item-name">${escapeHtml(weiboUserNamesMap[item])}</span>`;
                                 }
                                 html += `<div class="list-item">
-                                    <input type="text" value="${escapeHtml(item)}" class="list-item-input">
+                                    <textarea rows="1" class="list-item-input">${escapeHtml(item)}</textarea>
                                     ${displayName}
                                     <button class="list-item-remove" onclick="removeListItem(this)">×</button>
                                 </div>`;
@@ -1235,7 +1264,7 @@
                         } else {
                             html += `<div class="config-row">
                                 <label>${key}:</label>
-                                <input type="text" data-section="${section}" data-key="${key}" value="${escapeHtml(value)}">
+                                <textarea rows="1" data-section="${section}" data-key="${key}">${escapeHtml(value)}</textarea>
                             </div>`;
                         }
                     }
@@ -1245,7 +1274,13 @@
                     <button class="list-item-add" onclick="addConfigSection()">+ 新增分组</button>
                 </div>`;
                 $('configForm').innerHTML = html;
+                $('configForm').querySelectorAll('textarea').forEach(autoSizeTextarea);
             } catch (e) { alert('加载配置失败: ' + e); }
+        }
+
+        function autoSizeTextarea(el) {
+            el.style.height = 'auto';
+            el.style.height = el.scrollHeight + el.offsetHeight - el.clientHeight + 'px';
         }
 
         // 添加列表项
@@ -1256,10 +1291,11 @@
             const newItem = document.createElement('div');
             newItem.className = 'list-item';
             newItem.innerHTML = `
-                <input type="text" value="" class="list-item-input">
+                <textarea rows="1" class="list-item-input"></textarea>
                 <button class="list-item-remove" onclick="removeListItem(this)">×</button>
             `;
             listContainer.appendChild(newItem);
+            autoSizeTextarea(newItem.querySelector('textarea'));
         }
 
         // 删除列表项
@@ -1274,10 +1310,11 @@
             row.className = 'config-row new-field-row';
             row.innerHTML = `
                 <input type="text" class="new-field-key" placeholder="字段名">
-                <input type="text" class="new-field-value" placeholder="值">
+                <textarea rows="1" class="new-field-value" placeholder="值"></textarea>
                 <button class="list-item-remove" onclick="removeListItem(this)">×</button>
             `;
             sectionEl.appendChild(row);
+            autoSizeTextarea(row.querySelector('textarea'));
         }
 
         // 新增配置分组
