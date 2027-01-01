@@ -145,6 +145,9 @@ class Config(object):
         logger.debug("更新Config", prefix, Fore.GREEN)
         with self._lock:
             self._config.read(self._path, encoding="utf-8-sig")
+        # 客户端不直接抓取平台数据，Cookie 用不到，跳过加载避免空文件反复告警
+        if self.get("client", "role", "server") == "client":
+            return
         self.WeiboCookies = load_cookie(
             cookie_path("WeiboCookies.json"),
             self.WeiboCookies,
